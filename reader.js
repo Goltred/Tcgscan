@@ -1,0 +1,80 @@
+/* Lectura del código impreso: recorta las zonas donde cada juego lo pone, limpia la imagen y la pasa por Tesseract (todo en el equipo). */
+(function (root) {
+  'use strict';
+  // Pasadas de lectura por juego: [zona de la carta (x, y, ancho, alto en proporción), alto en píxeles, limpieza, modo de Tesseract].
+  // Ajustadas con imágenes reales: las que más aciertan van primero.
+  var DG = [.66, .735, .32, .11], OP = [.66, .925, .27, .06], PL = [.03, .925, .4, .06], PR = [.55, .925, .42, .06], MG = [.03, .905, .4, .08], YG = [.55, .705, .42, .055], TR = [.7, .004, .29, .056], YN = [.6, .715, .35, .035], GN = [.72, .012, .17, .035], FW = [.66, .868, .32, .065];
+  var PASSES = {
+    digimon: [[DG, 150, 0, '6'], [DG, 300, 0, '6'], [DG, 300, 2, '11']],
+    onepiece: [[OP, 170, 0, '6'], [OP, 120, 0, '11'], [OP, 170, 2, '11'], [OP, 120, 1, '6']],
+    pokemon: [[PL, 80, 0, '11'], [PL, 120, 1, '6'], [PR, 100, 0, '11'], [PL, 170, 0, '11'], [PR, 120, 1, '6'], [PL, 120, 0, '6'], [PL, 120, 2, '11']],
+    magic: [[MG, 130, 0, '6'], [MG, 180, 0, '6'], [MG, 130, 2, '6'], [MG, 130, 1, '6']],
+    yugioh: [[YG, 90, 1, '6'], [YN, 60, 1, '6'], [YG, 140, 1, '11'], [YN, 90, 0, '11'], [YG, 140, 1, '6']],
+    dragonball: [[FW, 150, 0, '6'], [FW, 110, 0, '11'], [FW, 150, 2, '11'], [FW, 150, 1, '6']],
+    gundam: [[TR, 90, 0, '6'], [GN, 60, 2, '6'], [TR, 140, 0, '6'], [GN, 90, 0, '6']]
+  };
+  PASSES[''] = [PASSES.digimon[0], PASSES.onepiece[0], PASSES.pokemon[0], PASSES.magic[0], PASSES.yugioh[0], PASSES.dragonball[0], PASSES.gundam[0], PASSES.onepiece[1], PASSES.pokemon[1], PASSES.magic[1], PASSES.yugioh[1], PASSES.digimon[1]];
+  var CLOSE = [[[0, 0, 1, 1], 130, 0, '6'], [[0, 0, 1, 1], 180, 0, '11'], [[0, 0, 1, 1], 130, 1, '6'], [[0, 0, 1, 1], 130, 2, '6']];
+  var worker = null, loading = null;
+
+  function init() {
+    if (loading) return loading;
+    var base = new URL('vendor/tesseract/', location.href).href;
+    loading = Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', workerBlobURL: false, gzip: true })
+      .then(function (w) { worker = w; return w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/•. ', tessedit_pageseg_mode: '6', user_defined_dpi: '300' }); })
+      .then(function () { return worker; });
+    loading.catch(function () { loading = null; });
+    return loading;
+  }
+
+  // Recorta una zona y la lleva a un alto cómodo para leer. mode: 0 gris con contraste, 1 umbral local, 2 umbral local invertido.
+  function crop(src, x, y, w, h, targetH, mode) {
+    var k = Math.min(5, targetH / h), c = document.createElement('canvas');
+    c.width = Math.max(8, Math.round(w * k)); c.height = Math.max(8, Math.round(h * k));
+    var g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, x, y, w, h, 0, 0, c.width, c.height);
+    var im = g.getImageData(0, 0, c.width, c.height), d = im.data, n = c.width * c.height, L = new Uint8Array(n), i, hist = new Uint32Array(256);
+    for (i = 0; i < n; i++) { L[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; hist[L[i]]++; }
+    if (!mode) {
+      var lo = 0, hi = 255, a = 0;
+      while (lo < 254 && (a += hist[lo]) < n * .02) lo++;
+      a = 0; while (hi > lo + 1 && (a += hist[hi]) < n * .02) hi--;
+      for (i = 0; i < n; i++) { var v = Math.max(0, Math.min(255, (L[i] - lo) * 255 / (hi - lo))); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; }
+    } else {
+      var W = c.width, H = c.height, S = new Float64Array((W + 1) * (H + 1)), r = Math.round(targetH / 9), X, Y;
+      for (Y = 0; Y < H; Y++) { var row = 0; for (X = 0; X < W; X++) { row += L[Y * W + X]; S[(Y + 1) * (W + 1) + X + 1] = S[Y * (W + 1) + X + 1] + row; } }
+      for (Y = 0; Y < H; Y++) for (X = 0; X < W; X++) {
+        var x0 = Math.max(0, X - r), x1 = Math.min(W, X + r + 1), y0 = Math.max(0, Y - r), y1 = Math.min(H, Y + r + 1);
+        var m = (S[y1 * (W + 1) + x1] - S[y0 * (W + 1) + x1] - S[y1 * (W + 1) + x0] + S[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+        var df = L[Y * W + X] - m, ink = mode === 1 ? df < -12 : df > 12;
+        i = (Y * W + X) * 4; d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
+      }
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  }
+
+  /* Lee una carta. rect = carta (o franja, si close) dentro de src. parse(texto) -> candidatos. Se detiene al primer código conocido y limpio. */
+  // En cada intento se prueba la carta un poco más chica o más grande que el marco, porque nadie la alinea perfecto.
+  var FIT = [1, .95, 1.03, .9];
+  async function read(src, rect, game, close, parse, alive, attempt) {
+    var fit = close ? 1 : FIT[(attempt || 0) % FIT.length];
+    rect = { x: rect.x + rect.w * (1 - fit) / 2, y: rect.y + rect.h * (1 - fit) / 2, w: rect.w * fit, h: rect.h * fit };
+    var w = await init(), found = [], texts = [];
+    for (var p of close ? CLOSE : PASSES[game] || PASSES['']) {
+      if (alive && !alive()) return { found: [], text: '' };
+      var z = p[0], c = crop(src, rect.x + rect.w * z[0], rect.y + rect.h * z[1], rect.w * z[2], rect.h * z[3], p[1], p[2]);
+      if (w.psm !== p[3]) { await w.setParameters({ tessedit_pageseg_mode: p[3] }); w.psm = p[3]; }
+      var t = (await w.recognize(c)).data.text, list = parse(t);
+      texts.push(t); found = found.concat(list);
+      if (list.length && list[0].known && list[0].sure) break;
+    }
+    // Un código que sale en varias pasadas pesa más que una lectura suelta.
+    var by = {}, out = [];
+    found.forEach(function (c) { if (by[c.key]) { by[c.key].score += c.score + 1; by[c.key].sure = by[c.key].sure || c.sure; } else out.push(by[c.key] = c); });
+    out.sort(function (a, b) { return b.score - a.score; });
+    return { found: out, text: texts.join('\n') };
+  }
+  root.Reader = { FIT: FIT, init: init, read: read, crop: crop, PASSES: PASSES };
+})(this);

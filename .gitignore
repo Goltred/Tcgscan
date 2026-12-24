@@ -1,0 +1,5 @@
+# Datos de la tienda: nunca al repositorio
+*.xls
+*.xlsx
+*.csv
+*.json
