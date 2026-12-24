@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var VERSION = '0.2.2', C = Cards;
+  var VERSION = '0.2.3', C = Cards;
   var S = { items: [], index: C.buildIndex([]), cat: {}, events: [], cfg: { usd: 1000, unidad: 2000, lote: 500, game: '', close: false } };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -43,7 +43,7 @@
     var out = [];
     PLAY.forEach(function (g) {
       var k = S.cat[g]; if (!k || c.game && c.game !== g) return;
-      (k.cartas[c.key] || []).forEach(function (e) { var t = {}; if (e[3]) e[3].split('|').forEach(function (x) { x = x.split('='); t[x[0]] = x[1] ? +x[1] : null; }); out.push([e[0], k.ediciones[e[1]], e[2], t, e[4]]); });
+      (k.cartas[c.key] || []).forEach(function (e) { var t = {}; if (e[3]) e[3].split('|').forEach(function (x) { x = x.split('='); t[x[0]] = x[1] ? +x[1] : null; }); out.push([e[0], k.ediciones[e[1]], e[2], t, e[4], g]); });
     });
     return out;
   }
@@ -172,7 +172,7 @@
       var list = all ? vers : vers.slice(0, FIRST);
       if (ver && ver !== NONE && list.indexOf(ver) < 0) list = list.concat(ver);
       $('cGrid').innerHTML = !vers.length ? '' : list.map(function (x) {
-        return '<button class="ver" data-id="' + x.id + '"><div class="im">' + img(x.id, '200w', '') + '</div><span>' + esc(x.nombre) + '</span><span class="muted">' + esc(x.set) + '</span><b>' + range(x) + '</b></button>';
+        return '<button class="ver" data-id="' + x.id + '"><div class="im">' + img(x.id, '200w', '') + '</div>' + (x.sigla[0] ? '<i class="rar" title="' + esc(x.sigla[1] || x.sigla[0]) + '">' + esc(x.sigla[0]) + '</i>' : '') + '<span>' + esc(x.nombre) + '</span>' + (x.sigla[1] ? '<span class="rn">' + esc(x.sigla[1]) + '</span>' : '') + '<span class="muted">' + esc(x.set) + '</span><b>' + range(x) + '</b></button>';
       }).join('') + '<button class="ver" data-id="' + NONE + '"><div class="im">Ninguna de estas</div><span>Guardar sin precio</span></button>';
       noImage($('cGrid'));
       $('cAll').classList.toggle('hidden', all || vers.length <= FIRST); $('cAll').textContent = 'Ver las ' + vers.length + ' versiones';
@@ -190,7 +190,7 @@
       $('cFicha').innerHTML = forced ? '<p class="muted">Ficha de Bsale: ' + esc(forced.nombre) + '</p>' : cand.length ? '<label>Ficha de Bsale<select id="fic"><option value="-1"' + (fic === -1 ? ' selected' : '') + ' disabled>Elige la ficha</option>' + order.map(function (i) { return '<option value="' + i + '"' + (i === fic ? ' selected' : '') + '>' + esc(cand[i].it.nombre) + (cand[i].aviso ? ' (' + NOTE[cand[i].aviso] + ')' : '') + '</option>'; }).join('') + '<option value="-2"' + (fic === -2 ? ' selected' : '') + '>Ninguna: guardar sin ficha</option></select></label>' + (x && x.aviso === 'codigo' ? '<p class="new">En Bsale tiene el código ' + esc(x.it.code) + '; quedará anotado para corregirla.</p>' : '') : '';
       if (!forced && cand.length && fic === -1 && v && (v.tipos.length < 2 || tipo)) $('cFicha').innerHTML += '<p class="new">Ninguna ficha calza con seguridad con esta versión. Elige una o guárdala sin ficha.</p>';
       if (!it && (!cand.length || fic === -2)) $('cFicha').innerHTML += '<p class="new">No está en Bsale. Se guarda en la lista de fichas por crear.</p><label>Nota<input id="nota" value="' + esc(c.nota || '') + '" placeholder="Ej: español, dañada"></label>';
-      $('cPrice').innerHTML = p ? '<div class="price"><span>' + esc(v.rareza || 'Rareza sin dato') + '<br><span class="tag ' + (pot[7] === 'p' ? 'u' : pot === 'Revisar' ? 'r' : 'l') + '">' + pot + '</span></span><b>' + (val == null ? 'Sin precio' : '$' + fmt(val)) + '</b></div><p class="muted">' + 'TCGplayer, EE. UU.' + (p.usd == null ? '' : ': US$' + p.usd.toFixed(2)) + '</p>' : !vers.length ? '<p class="muted">Sin imágenes, precio ni rareza para este código.</p>' : '';
+      $('cPrice').innerHTML = p ? '<div class="price"><span>' + esc(v.sigla.filter(Boolean).join(' · ') || 'Rareza sin dato') + '<br><span class="tag ' + (pot[7] === 'p' ? 'u' : pot === 'Revisar' ? 'r' : 'l') + '">' + pot + '</span></span><b>' + (val == null ? 'Sin precio' : '$' + fmt(val)) + '</b></div><p class="muted">' + 'TCGplayer, EE. UU.' + (p.usd == null ? '' : ': US$' + p.usd.toFixed(2)) + '</p>' : !vers.length ? '<p class="muted">Sin imágenes, precio ni rareza para este código.</p>' : '';
       if ($('fic')) $('fic').onchange = function () { keep(); fic = +this.value; draw(); };
       $('ok').disabled = !ready();
       $('ok').textContent = ready() ? 'Agregar' : vers.length && !ver ? 'Elige la versión' : v && v.tipos.length > 1 && !tipo ? 'Elige la terminación' : 'Elige la ficha';

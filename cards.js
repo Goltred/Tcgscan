@@ -212,10 +212,30 @@
     });
     return out.sort(function (a, b) { return b.score - a.score || (a.usd == null) - (b.usd == null) || (a.usd || 0) - (b.usd || 0); });
   }
+  // Rareza: [sigla, nombre]. Los datos traen la sigla en unos juegos y el nombre en otros.
+  var RARE = {
+    onepiece: { C: 'Common', UC: 'Uncommon', R: 'Rare', SR: 'Super Rare', PR: 'Promo', L: 'Leader', SEC: 'Secret Rare', TR: 'Treasure Rare' },
+    dragonball: { C: 'Common', UC: 'Uncommon', R: 'Rare', SR: 'Super Rare', L: 'Leader', PR: 'Promo', SCR: 'Secret Rare' },
+    magic: { C: 'Common', U: 'Uncommon', R: 'Rare', M: 'Mythic', T: 'Token', S: 'Special', L: 'Land', P: 'Promo' },
+    digimon: { U: 'Uncommon', SEC: 'Secret Rare', SP: 'Special Rare', UR: 'Ultimate Rare' },
+    gundam: { U: 'Uncommon', LR: 'Legend Rare' },
+    pokemon: { U: 'Uncommon', PR: 'Promo', RH: 'Holo Rare', SCR: 'Secret Rare', RR: 'Double Rare', SHR: 'Shiny Holo Rare', SSR: 'Shiny Ultra Rare', ACE: 'ACE SPEC Rare', BRK: 'Rare BREAK', RBW: 'Rainbow Rare', RAD: 'Radiant Rare', PRS: 'Prism Rare', PIK: 'Pikachu Rare' },
+    yugioh: { ScR: 'Secret Rare', QCSR: 'Quarter Century Secret Rare', PlScR: 'Platinum Secret Rare', PScR: 'Prismatic Secret Rare', UtR: 'Ultimate Rare', StR: 'Starlight Rare', SFR: 'Starfoil Rare', SHR: 'Shatterfoil Rare', PlR: 'Platinum Rare', GScR: 'Gold Secret Rare', GUR: 'Gold Rare' }
+  };
+  function rarity(game, raw) {
+    var t = RARE[game] || {}, r = String(raw || '').trim();
+    if (!r || r === 'None' || r === 'Unconfirmed') return ['', ''];
+    if (t[r]) return [r, t[r]];
+    var k = Object.keys(t).filter(function (x) { return t[x] === r; })[0];
+    if (k) return [k, r];
+    if (r.length <= 4 && /^[A-Z+]+$/.test(r)) return [r, ''];
+    // El resto, con sus iniciales: Super Rare = SR, Common = C.
+    return [r === 'Promo' ? 'P' : r.split(/[\s\/]+/).map(function (w) { return w[0]; }).join('').toUpperCase(), r];
+  }
   /* Versiones de un código: un producto de TCGplayer (una imagen) con sus precios por terminación. */
   function versions(entries) {
     var by = {}, out = [];
-    (entries || []).forEach(function (e) { if (!by[e[4]]) out.push(by[e[4]] = { id: e[4], nombre: e[0], set: e[1], rareza: e[2], precios: e[3] || {}, tipos: Object.keys(e[3] || {}) }); });
+    (entries || []).forEach(function (e) { if (!by[e[4]]) out.push(by[e[4]] = { id: e[4], nombre: e[0], set: e[1], rareza: e[2], sigla: rarity(e[5], e[2]), precios: e[3] || {}, tipos: Object.keys(e[3] || {}) }); });
     return out;
   }
   /* Ordena las fichas de Bsale según cuánto calzan con la versión elegida. auto = índice de la ficha, solo si una calza claramente. */
@@ -263,6 +283,6 @@
     return { list: order.map(function (k) { return by[k]; }), dead: dead };
   }
 
-  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
+  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Cards = api;
 })(this);
