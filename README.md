@@ -2,7 +2,7 @@
 
 App web instalable (PWA) para inventariar cartas sueltas con la cámara del celular. Lee el código impreso, busca la ficha de Bsale con ese código, muestra rareza y precio de referencia, y arma un Excel con las cantidades. La lectura se hace en el teléfono: las fotos no se envían a ninguna parte.
 
-**Este repositorio es público: solo lleva código.** No subas la plantilla de Bsale, los archivos de precios ni los respaldos (el `.gitignore` bloquea .xls, .xlsx, .csv y .json).
+**Este repositorio es público: solo lleva código y el catálogo público de cartas.** No subas la plantilla de Bsale, los archivos de precios ni los respaldos (el `.gitignore` bloquea .xls, .xlsx, .csv y .json, salvo `datos/`).
 
 ## Publicar
 1. El código va en la raíz de la rama principal de este repositorio.
@@ -26,5 +26,6 @@ La app no modifica Bsale. Las imágenes necesitan internet (se bajan de TCGplaye
 
 ## Archivos
 - `cards.js`: códigos de cada juego, cruce con Bsale y precios. `reader.js`: recorte y lectura. `match.js`: parecido entre la foto y las imágenes. `app.js`: pantallas.
+- `datos/`: nombre, edición, rareza e imagen de las cartas de cada juego, sin precios. Se rehace con `herramientas/armar_catalogo.js`.
 - `vendor/`: SheetJS 0.18.5 y Tesseract.js 7.0.0 (Apache-2.0).
 - Al cambiar el código, cambia `CACHE` en `sw.js` para que los celulares bajen la versión nueva.
