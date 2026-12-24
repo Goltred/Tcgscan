@@ -16,7 +16,7 @@ App web instalable (PWA) para inventariar cartas sueltas con la cámara del celu
 
 ## Usar
 1. Elige el juego. "Todos" también funciona, pero es más lento y se equivoca más.
-2. Pon la carta completa dentro del marco, con buena luz y sin reflejos. Si no la lee, usa "Acercar solo al código".
+2. Pon la carta completa dentro del marco, con buena luz y sin reflejos, y toca "Tomar foto". Se usa una sola foto para todos los intentos: apenas vibra, ya puedes mover el celular. Si no la lee, usa "Acercar al código".
 3. Tu foto aparece junto a las imágenes de cada versión, con la más parecida primero. Toca la que sea igual a tu carta; toca la imagen grande para ampliarla.
 4. Elige la terminación (Normal, Foil, Reverse…) mirando el brillo: por la imagen no se distingue. Revisa la ficha de Bsale propuesta y la cantidad, y toca Agregar.
 5. Lista → Descargar Excel. Trae las cartas con ficha, las fichas por crear y el registro.

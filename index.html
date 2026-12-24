@@ -27,11 +27,17 @@
     <div id="stage" class="stage">
       <video id="video" playsinline muted></video>
       <div id="frame" class="frame"><i></i></div>
+      <div id="scan" class="scan hidden" role="status">
+        <b id="scanTitle"></b><span id="scanStep"></span>
+        <div id="scanBar" class="bar"><i></i></div>
+        <div id="scanAct" class="row hidden"><button id="scanWrite" class="grow">Escribir código</button></div>
+      </div>
       <div id="idle" class="idle">
         <button id="btnStart" class="primary big">Abrir cámara</button>
         <label class="file">o usar una foto<input type="file" id="photo" accept="image/*"></label>
       </div>
     </div>
+    <button id="btnShot" class="primary big shot hidden">Tomar foto</button>
     <div id="camBar" class="row hidden">
       <button id="btnMode" class="grow"></button>
       <button id="btnTorch" class="hidden">Luz</button>

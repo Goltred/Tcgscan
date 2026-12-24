@@ -27,7 +27,6 @@ h2 { font-size:17px; margin:22px 0 8px; }
 .stage { position:relative; background:#000; border-radius:6px; overflow:hidden; height:min(62vh,560px); }
 .stage video { width:100%; height:100%; object-fit:cover; display:block; }
 .frame { position:absolute; border:3px solid var(--acc); border-radius:10px; box-shadow:0 0 0 2000px rgba(0,0,0,.45); pointer-events:none; }
-.frame.hit { border-color:var(--ok); }
 .idle { position:absolute; inset:0; display:flex; flex-direction:column; gap:6px; align-items:center; justify-content:center; background:#0e120c; }
 .idle .file { text-decoration:underline; padding:10px; }
 .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
@@ -88,3 +87,15 @@ button:disabled { opacity:.55; cursor:default; }
 #card .foot .stepper { margin:0 0 8px; }
 .zoom { position:fixed; inset:0; z-index:15; background:rgba(0,0,0,.92); display:flex; align-items:center; justify-content:center; padding:12px; }
 .zoom img { max-width:100%; max-height:100%; border-radius:8px; }
+/* Aviso de lectura sobre la foto */
+.shot { width:100%; margin-top:10px; }
+.scan { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; flex-direction:column; gap:4px; padding:12px 14px 14px; background:rgba(11,14,10,.92); border-top:2px solid var(--ok); }
+.scan b { font-size:18px; color:var(--ok); }
+.scan.fail { border-color:var(--acc); } .scan.fail b { color:var(--acc); }
+.bar { height:8px; margin-top:6px; border-radius:4px; background:var(--panel2); overflow:hidden; }
+.bar i { display:block; height:100%; width:0; background:var(--ok); transition:width .25s; }
+.frame i { display:none; }
+.frame.busy { border-color:var(--ok); overflow:hidden; box-shadow:0 0 0 2000px rgba(0,0,0,.6); }
+.frame.busy i { display:block; position:absolute; left:0; right:0; top:0; height:3px; background:var(--ok); box-shadow:0 0 14px 4px var(--ok); animation:sweep 1.6s ease-in-out infinite alternate; }
+@keyframes sweep { to { top:calc(100% - 3px); } }
+@media (prefers-reduced-motion:reduce) { .frame.busy i { animation:none; top:50%; } .bar i { transition:none; } }

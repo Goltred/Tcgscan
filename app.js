@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var VERSION = '0.2.3', C = Cards;
+  var VERSION = '0.3.0', C = Cards;
   var S = { items: [], index: C.buildIndex([]), cat: {}, events: [], cfg: { usd: 1000, unidad: 2000, lote: 500, game: '', close: false } };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -50,99 +50,137 @@
   function parse(text) { return C.parseText(text, { game: S.cfg.game, known: known, knownSet: knownSet }); }
 
   // ---------- Cámara ----------
-  var stream = null, busy = false, paused = false, ignore = '', misses = 0, tries = 0, recent = [], since = 0, view0 = null, checking = '', doubt = {}, speeds = [];
+  // Se toma una sola foto por carta y todos los intentos de lectura se hacen con ella.
+  var stream = null, job = 0, speeds = [], LIMIT = 15000;
   function now() { return performance.now(); }
+  function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function layout() {
     var W = $('stage').clientWidth, H = $('stage').clientHeight, f = $('frame'), w, h;
     if (S.cfg.close) { w = W * .86; h = w * .2; } else { h = Math.min(H * .94, W * .94 * 88 / 63); w = h * 63 / 88; }
     f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;left:' + (W - w) / 2 + 'px;top:' + (H - h) / 2 + 'px';
-    $('btnMode').textContent = S.cfg.close ? 'Volver a carta completa' : 'Acercar solo al código';
+    $('btnMode').textContent = S.cfg.close ? 'Carta completa' : 'Acercar al código';
     return { w: w, h: h, W: W, H: H };
   }
   async function start() {
     try {
-      msg('Preparando el lector…');
+      msg('Abriendo la cámara…');
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
       var v = $('video'); v.srcObject = stream; await v.play();
-      $('idle').classList.add('hidden'); $('camBar').classList.remove('hidden'); layout();
+      $('idle').classList.add('hidden'); $('camBar').classList.remove('hidden'); $('btnShot').classList.remove('hidden'); layout();
       var tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
       $('btnTorch').classList.toggle('hidden', !cap.torch);
       if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
-      await Reader.init(); ignore = ''; recent = []; view0 = null; since = now(); loop();
+      live();
     } catch (e) {
       stop(); msg(e.name === 'NotAllowedError' ? 'El navegador no tiene permiso para usar la cámara. Actívalo en los ajustes del sitio.' : 'No se pudo abrir la cámara: ' + e.message);
     }
   }
-  function stop() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; $('video').srcObject = null; $('idle').classList.remove('hidden'); $('camBar').classList.add('hidden'); msg(''); }
-  function hint() { return S.cfg.close ? 'Pon el código dentro de la franja' : 'Pon la carta completa dentro del marco'; }
-  async function loop() {
-    if (busy) return; busy = true;
-    var v = $('video'), shot = document.createElement('canvas');
+  function stop() { job++; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; $('video').srcObject = null; $('idle').classList.remove('hidden'); $('camBar').classList.add('hidden'); $('btnShot').classList.add('hidden'); panel(''); msg(''); }
+  function hint() { return (S.cfg.close ? 'Pon el código dentro de la franja' : 'Pon la carta completa dentro del marco') + ' y toca "Tomar foto".'; }
+  // Vuelve a mostrar la cámara, lista para la carta siguiente.
+  function live() { panel(''); $('btnShot').textContent = 'Tomar foto'; $('btnShot').classList.add('primary'); $('btnShot').disabled = false; if (stream) { $('video').play().catch(function () {}); msg(hint()); } }
+
+  // Aviso sobre la imagen: '' lo esconde, 'busy' muestra el avance y 'fail' ofrece qué hacer.
+  function panel(mode, title, step, part) {
+    $('scan').classList.toggle('hidden', !mode); $('frame').classList.toggle('busy', mode === 'busy');
+    $('scan').classList.toggle('fail', mode === 'fail');
+    if (!mode) return;
+    $('scanTitle').textContent = title; $('scanStep').textContent = step;
+    $('scanBar').classList.toggle('hidden', mode !== 'busy'); $('scanBar').firstElementChild.style.width = Math.round((part || 0) * 100) + '%';
+    $('scanAct').classList.toggle('hidden', mode !== 'fail');
+  }
+
+  // De tres cuadros seguidos se queda con el más nítido: el toque suele mover el celular.
+  async function capture() {
+    var v = $('video'), best = null, spare = null;
+    // Marco en pantalla -> píxeles del video (object-fit: cover), con un margen para probar otros encuadres.
+    var l = layout(), k = Math.min(v.videoWidth / l.W, v.videoHeight / l.H), rw = l.w * k, rh = l.h * k, mx = rw * .1, my = rh * .1;
+    for (var i = 0; i < 3; i++) {
+      if (i) await pause(90);
+      if (!stream) return null;
+      var c = spare || document.createElement('canvas'); c.width = Math.round(rw + 2 * mx); c.height = Math.round(rh + 2 * my);
+      c.getContext('2d').drawImage(v, (v.videoWidth - rw) / 2 - mx, (v.videoHeight - rh) / 2 - my, rw + 2 * mx, rh + 2 * my, 0, 0, c.width, c.height);
+      var s = Reader.sharpness(c);
+      if (!best || s > best.s) { spare = best && best.c; best = { c: c, s: s }; } else spare = c;
+    }
+    return { src: best.c, rect: { x: mx, y: my, w: rw, h: rh } };
+  }
+  async function shoot() {
+    if (!stream || !$('video').videoWidth) return;
+    var me = ++job, t0 = now();
+    $('btnShot').textContent = 'Cancelar'; $('btnShot').classList.remove('primary'); msg('');
+    panel('busy', 'Tomando la foto…', 'No muevas el celular', 0);
     try {
-      while (stream) {
-        if (paused || !v.videoWidth || document.hidden) { await new Promise(function (r) { setTimeout(r, 150); }); continue; }
-        // Marco en pantalla -> píxeles del video (object-fit: cover).
-        var l = layout(), k = Math.min(v.videoWidth / l.W, v.videoHeight / l.H), rw = l.w * k, rh = l.h * k;
-        shot.width = rw; shot.height = rh;
-        shot.getContext('2d').drawImage(v, (v.videoWidth - rw) / 2, (v.videoHeight - rh) / 2, rw, rh, 0, 0, rw, rh);
-        // El tiempo se cuenta desde que cambia lo que ve la cámara.
-        var pic = S.cfg.close ? null : Match.snap(v, { x: (v.videoWidth - rw) / 2, y: (v.videoHeight - rh) / 2, w: rw, h: rh }, v.videoWidth, v.videoHeight);
-        if (pic) { var f = Match.center(pic); if (!view0 || Match.like(view0, f) < .5) { since = now(); doubt = {}; } view0 = f; }
-        var r = await Reader.read(shot, { x: 0, y: 0, w: rw, h: rh }, S.cfg.game, S.cfg.close, parseLive, function () { return stream && !paused; }, tries);
-        if (paused || !stream) continue;
-        var c = r.found[0];
-        if (!c) { tries++; if (++misses > 2) { ignore = ''; recent = []; msg(hint()); } continue; }
-        misses = 0;
-        if (c.key === ignore) { msg('Registrada. Pasa a la siguiente carta'); continue; }
-        // Un solo dígito mal leído puede ser el código de otra carta: basta una lectura si la imagen coincide; si no, se pide leer dos veces lo mismo.
-        if (pic && c.known) check(c, pic);
-        // El encuadre se mantiene mientras lee bien; si las lecturas no coinciden, se prueba otro.
-        if (recent.filter(function (k) { return k === c.key; }).length >= (doubt[c.key] ? 3 : c.known ? 1 : 2)) { recent = []; hit(c, pic); } else { if (recent.length) tries++; recent = recent.concat(c.key).slice(-4); msg('Leyendo ' + c.code + '…'); }
-      }
-    } catch (e) { fail(e); stop(); }
-    busy = false;
+      var p = await capture(); if (me !== job || !p) return;
+      $('video').pause(); if (navigator.vibrate) navigator.vibrate(40);
+      await recognize(p.src, p.rect, S.cfg.close, me, t0, 'Foto tomada. Ya puedes mover el celular');
+    } catch (e) { if (me === job) { fail(e); live(); } }
+  }
+  async function photo(file) {
+    var me = ++job, t0 = now();
+    try {
+      panel('busy', 'Leyendo la foto', 'Abriendo la imagen…', 0); msg('');
+      var b = await createImageBitmap(file), w = b.width, h = b.height, nw = Math.min(w, h * 63 / 88);
+      if (w < nw * 1.15) nw = w;
+      if (me === job) await recognize(b, { x: (w - nw) / 2, y: 0, w: nw, h: h }, false, me, t0, 'Leyendo la foto');
+    } catch (e) { if (me === job) { fail(e); live(); } }
+  }
+
+  /* Lee la foto y muestra la carta, o explica por qué no se pudo. */
+  async function recognize(src, rect, close, me, t0, title) {
+    var alive = function () { return me === job; }, step = function (t, part) { if (alive()) panel('busy', title, t, part); };
+    var pic = close ? null : Match.snap(src, rect, src.width, src.height);
+    step('Preparando el lector…', .03); await Reader.init(); if (!alive()) return;
+    step('Preparando los datos de las cartas…', .06); await Promise.race([catalogs(), pause(5000)]); if (!alive()) return;
+    var c = await identify(src, rect, close, pic, alive, step); if (!alive()) return;
+    if (c) {
+      var s = (now() - t0) / 1000; speeds = speeds.concat(s).slice(-30); speedInfo();
+      if (navigator.vibrate) navigator.vibrate([30, 50, 30]);
+      $('btnShot').disabled = true; panel(''); show(c, null, pic, s); return;
+    }
+    if (navigator.vibrate) navigator.vibrate(200);
+    $('btnShot').textContent = 'Tomar otra foto'; $('btnShot').classList.add('primary');
+    panel('fail', 'No pude leer el código', close ? 'Acerca el celular hasta que el código llene la franja, sin reflejos.' : 'Prueba con más luz y sin reflejos, o con "Acercar al código".');
   }
   function ids(c) { return C.versions(entries(c)).map(function (x) { return x.id; }).filter(Boolean); }
-  // Un código cuya imagen no se parece a la carta pierde prioridad, para que el lector siga buscando.
-  function parseLive(t) { return parse(t).map(function (c) { if (doubt[c.key]) { c.sure = false; c.score = 0; } return c; }).sort(function (a, b) { return b.score - a.score; }); }
-  function check(c, pic) {
-    if (checking === c.key || doubt[c.key]) return;
-    var list = ids(c); if (!list.length || list.length > 30) return;
-    checking = c.key;
-    Match.rank(pic, list).then(function (r) {
-      // Solo vale si nadie la mostró antes y la última lectura sigue siendo esta carta.
-      if (r && r.list[0].like < .45) { doubt[c.key] = true; tries++; }
-      if (c.sure && r && r.list[0].like >= .65 && stream && !paused && ignore !== c.key && recent[recent.length - 1] === c.key) { recent = []; hit(c, pic); }
-    }).catch(function () {}).then(function () { checking = ''; });
-  }
-  function hit(c, pic) {
-    var s = (now() - since) / 1000; speeds = speeds.concat(s).slice(-30); speedInfo();
-    ignore = c.key; if (navigator.vibrate) navigator.vibrate(40);
-    $('frame').classList.add('hit'); setTimeout(function () { $('frame').classList.remove('hit'); }, 400);
-    msg(''); show(c, null, pic, s);
+  /* Prueba varios encuadres de la misma foto. Un solo dígito mal leído puede ser el código de otra carta:
+     basta una lectura si la imagen coincide; si no, se pide leer dos veces lo mismo, y tres si la imagen no se parece. */
+  async function identify(src, rect, close, pic, alive, step) {
+    var fits = Reader.fits(close), votes = {}, seen = {}, doubt = {}, checked = {}, end = now() + LIMIT;
+    // Un código cuya imagen no se parece pierde prioridad, para que el lector siga buscando.
+    function read(t) { return parse(t).map(function (c) { if (doubt[c.key]) { c.sure = false; c.score = 0; } return c; }).sort(function (a, b) { return b.score - a.score; }); }
+    for (var i = 0; i < fits.length && now() < end; i++) {
+      var base = .1 + .85 * i / fits.length, say = i ? 'Sigo buscando el código, intento ' + (i + 1) + ' de ' + fits.length + '…' : 'Buscando el código…';
+      step(say, base);
+      var r = await Reader.read(src, rect, S.cfg.game, close, read, alive, fits[i], function (n, all) { step(say, base + .85 * n / all / fits.length); });
+      if (!alive()) return null;
+      var c = r.found[0]; if (!c) continue;
+      votes[c.key] = (votes[c.key] || 0) + 1; seen[c.key] = c;
+      if (pic && c.known && !checked[c.key]) {
+        checked[c.key] = true; var list = ids(c);
+        if (list.length && list.length <= 30) {
+          step('Leí ' + c.code + '. Comparando con su imagen…', base + .85 / fits.length);
+          var m = await Match.rank(pic, list).catch(function () { return null; });
+          if (!alive()) return null;
+          if (m && c.sure && m.list[0].like >= .65) return c;
+          if (m && m.list[0].like < .45) doubt[c.key] = true;
+        }
+      }
+      if (votes[c.key] >= (doubt[c.key] || !c.known ? 3 : 2)) return c;
+    }
+    // Se acabaron los intentos: sirve un código que existe y no contradice la imagen. La pantalla siguiente deja compararlo.
+    return Object.keys(seen).filter(function (k) { return seen[k].known && !doubt[k]; }).sort(function (a, b) { return votes[b] - votes[a] || seen[b].score - seen[a].score; }).map(function (k) { return seen[k]; })[0] || null;
   }
   function sec(s) { return s.toFixed(1).replace('.', ',') + ' s'; }
   function speedInfo() { $('version').textContent = 'Versión ' + VERSION + (speeds.length ? ' · Lectura: ' + sec(speeds.slice().sort(function (a, b) { return a - b; })[speeds.length >> 1]) + ' por carta (mitad de las últimas ' + speeds.length + ')' : ''); }
-  async function photo(file) {
-    try {
-      msg('Leyendo la foto…');
-      var b = await createImageBitmap(file), w = b.width, h = b.height, a = 63 / 88;
-      if (w / h > a * 1.15) { var nw = h * a; var r0 = { x: (w - nw) / 2, y: 0, w: nw, h: h }; } else r0 = { x: 0, y: 0, w: w, h: h };
-      var r = { found: [] };
-      for (var i = 0; i < Reader.FIT.length && !(r.found[0] && r.found[0].known); i++) r = await Reader.read(b, r0, S.cfg.game, false, parse, null, i);
-      if (!r.found.length) r = await Reader.read(b, { x: 0, y: 0, w: w, h: h }, S.cfg.game, true, parse);
-      if (r.found.length) { msg(''); show(r.found[0], null, Match.snap(b, r0, w, h)); } else msg('No pude leer el código. Prueba más cerca, con buena luz y sin reflejos, o escríbelo abajo.');
-    } catch (e) { fail(e); msg(''); }
-  }
 
   // ---------- Ficha de la carta ----------
-  function close() { $('sheet').classList.add('hidden'); $('zoom').classList.add('hidden'); paused = false; since = now(); turn++; }
+  function close() { $('sheet').classList.add('hidden'); $('zoom').classList.add('hidden'); turn++; live(); }
   var FIN = { 'Holofoil': 'Holo', 'Reverse Holofoil': 'Reverse', '1st Edition': '1ª edición', '1st Edition Holofoil': '1ª edición holo', 'Unlimited': 'Ilimitada', 'Unlimited Holofoil': 'Ilimitada holo', 'Limited': 'Limitada' };
   var NOTE = { codigo: 'mismo nombre, pero otro código en Bsale', otro: 'mismo código, pero otro nombre' };
   var NONE = 'ninguna', turn = 0;
   /* Pantalla de una carta: primero la versión (con imágenes), después la terminación, la ficha de Bsale y la cantidad. */
   function show(c, forced, pic, secs) {
-    paused = true;
     var me = ++turn, raw = entries(c), vers = C.versions(raw), cand = forced ? [{ it: forced, aviso: '' }] : C.candidates(S.index, c, entries);
     var ver = null, tipo = '', order = cand.map(function (x, i) { return i; }), fic = -1, touched = false, all = false, qty = 1, FIRST = 6;
     function money(usd) { var v = clp(usd); return v == null ? 'Sin precio' : '$' + fmt(v); }
@@ -244,11 +282,11 @@
   function add(e) { return run('events', 'readwrite', function (s) { return s.put(e); }).then(function () { S.events.push(e); render(); }); }
 
   function search(q) {
+    job++; live();
     var c = parse(q)[0];
     if (c && (c.known || c.sure)) return show(c);
     var r = C.searchText(S.items, q, 40);
     if (!r.length) return msg('No encontré "' + q + '" en tus fichas de Bsale.');
-    paused = true;
     $('card').innerHTML = '<h2>' + r.length + (r.length === 40 ? ' o más' : '') + ' resultados</h2><div class="opts">' + r.map(function (x, i) { return '<button class="opt" data-i="' + i + '">' + esc(x.nombre) + '</button>'; }).join('') + '</div><div class="actions"><button id="no">Cerrar</button></div>';
     $('no').onclick = close;
     $('card').querySelectorAll('.opt').forEach(function (b) { b.onclick = function () { var x = r[+b.dataset.i]; show({ key: x.key || '', code: x.code || x.sku, game: x.game || '' }, x); }; });
@@ -289,9 +327,13 @@
   function file(id, fn) { $(id).onchange = function () { var fs = [].slice.call(this.files), el = this; if (!fs.length) return; Promise.resolve(fn(fs)).catch(fail).then(function () { el.value = ''; }); }; }
 
   document.querySelector('nav').onclick = function (e) { if (e.target.dataset.tab) tab(e.target.dataset.tab); };
-  $('games').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; S.cfg.game = b.dataset.g; ignore = ''; recent = []; saveCfg(); chips(); catalogs(); };
+  $('games').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; S.cfg.game = b.dataset.g; saveCfg(); chips(); catalogs(); };
   $('btnStart').onclick = start; $('btnStop').onclick = stop;
-  $('btnMode').onclick = function () { S.cfg.close = !S.cfg.close; saveCfg(); layout(); msg(hint()); };
+  $('btnMode').onclick = function () { S.cfg.close = !S.cfg.close; saveCfg(); job++; layout(); live(); };
+  // El botón toma la foto, cancela la lectura en curso o vuelve a intentar.
+  $('btnShot').onclick = function () { if ($('scan').classList.contains('hidden')) shoot(); else { job++; live(); } };
+  $('video').onclick = function () { if ($('scan').classList.contains('hidden')) shoot(); };
+  $('scanWrite').onclick = function () { live(); $('q').focus(); };
   var torch = false; $('btnTorch').onclick = function () { torch = !torch; stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torch }] }).catch(fail); };
   $('manual').onsubmit = function (e) { e.preventDefault(); var q = $('q').value.trim(); if (q) search(q); };
   $('recent').onclick = function (e) { var id = e.target.dataset.undo; if (!id) return; add({ id: uid(), ts: new Date().toISOString(), anula: id }).then(function () { toast('Anulada'); }, fail); };

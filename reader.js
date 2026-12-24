@@ -59,13 +59,14 @@
   }
 
   /* Lee una carta. rect = carta (o franja, si close) dentro de src. parse(texto) -> candidatos. Se detiene al primer código conocido y limpio. */
-  // En cada intento se prueba la carta un poco más chica o más grande que el marco, porque nadie la alinea perfecto.
-  var FIT = [1, .95, 1.03, .9];
-  async function read(src, rect, game, close, parse, alive, attempt) {
-    var fit = close ? 1 : FIT[(attempt || 0) % FIT.length];
-    rect = { x: rect.x + rect.w * (1 - fit) / 2, y: rect.y + rect.h * (1 - fit) / 2, w: rect.w * fit, h: rect.h * fit };
+  // Encuadres [tamaño, corrimiento vertical] que se prueban sobre la misma foto, porque nadie alinea la carta perfecto.
+  var FIT = [[1, 0], [.95, 0], [1.03, 0], [.9, 0], [.97, -.03], [.97, .03], [.86, 0]], FIT_CLOSE = [[1, 0], [.85, 0], [1.15, 0]];
+  function fits(close) { return close ? FIT_CLOSE : FIT; }
+  async function read(src, rect, game, close, parse, alive, fit, onPass) {
+    fit = fit || FIT[0];
+    rect = { x: rect.x + rect.w * (1 - fit[0]) / 2, y: rect.y + rect.h * ((1 - fit[0]) / 2 + fit[1]), w: rect.w * fit[0], h: rect.h * fit[0] };
     await init();
-    var passes = close ? CLOSE : PASSES[game] || PASSES[''], id = close ? 'close' : game, found = [], texts = [], done = false, next = 0;
+    var passes = close ? CLOSE : PASSES[game] || PASSES[''], id = close ? 'close' : game, found = [], texts = [], done = false, next = 0, ended = 0;
     // Parte por la zona que funcionó en la carta anterior.
     var order = passes.map(function (p, i) { return i; }).sort(function (a, b) { return (b === last[id]) - (a === last[id]) || a - b; });
     async function work(w) {
@@ -75,6 +76,7 @@
         if (w.psm !== p[3]) { await w.setParameters({ tessedit_pageseg_mode: p[3] }); w.psm = p[3]; }
         var t = (await w.recognize(c)).data.text;
         if (done) break;
+        if (onPass) onPass(++ended, order.length);
         var list = parse(t);
         texts.push(t); found = found.concat(list);
         if (list.length && list[0].known && list[0].sure) { done = true; last[id] = i; }
@@ -95,5 +97,12 @@
     out.sort(function (a, b) { return b.score - a.score; });
     return { found: out, text: texts.join('\n') };
   }
-  root.Reader = { FIT: FIT, init: init, read: read, crop: crop, PASSES: PASSES };
+  // Nitidez del centro de la foto: diferencia entre puntos vecinos.
+  function sharpness(c) {
+    var n = Math.min(400, c.width, c.height), t = document.createElement('canvas'), g, d, s = 0, i; t.width = t.height = n;
+    g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, (c.width - n) / 2, (c.height - n) / 2, n, n, 0, 0, n, n); d = g.getImageData(0, 0, n, n).data;
+    for (i = 1; i + 8 < d.length; i += 4) s += Math.abs(d[i] - d[i + 8]);
+    return s;
+  }
+  root.Reader = { fits: fits, sharpness: sharpness, init: init, read: read, crop: crop, PASSES: PASSES };
 })(this);
