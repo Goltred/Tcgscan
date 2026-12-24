@@ -190,7 +190,7 @@
      entry = [nombre, edición, rareza, {tipo: usd}, productId] */
   function traits(s) {
     s = fold(s);
-    return { foil: /foil|holo|etched|reverse/.test(s), alt: /alternat|full art|manga|extended|borderless|showcase|box topper|special/.test(s), jolly: /jolly/.test(s), textured: /textur/.test(s), manga: /manga/.test(s), etched: /etched/.test(s), reverse: /reverse/.test(s) };
+    return { foil: /foil|holo|etched|reverse/.test(s), alt: /alternat|parallel|full art|manga|extended|borderless|showcase|box topper|special/.test(s), jolly: /jolly/.test(s), textured: /textur/.test(s), manga: /manga/.test(s), etched: /etched/.test(s), reverse: /reverse/.test(s) };
   }
   function words(t) { return fold(t).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1 && !/^(ingles|espanol|japones|foil|holo|reverse|promo|rare|art|alternate|alternative|full|the|of)$/.test(w); }); }
   function priceOptions(entries, nombre) {
@@ -211,6 +211,22 @@
       });
     });
     return out.sort(function (a, b) { return b.score - a.score || (a.usd == null) - (b.usd == null) || (a.usd || 0) - (b.usd || 0); });
+  }
+  /* Versiones de un código: un producto de TCGplayer (una imagen) con sus precios por terminación. */
+  function versions(entries) {
+    var by = {}, out = [];
+    (entries || []).forEach(function (e) { if (!by[e[4]]) out.push(by[e[4]] = { id: e[4], nombre: e[0], set: e[1], rareza: e[2], precios: e[3] || {}, tipos: Object.keys(e[3] || {}) }); });
+    return out;
+  }
+  /* Ordena las fichas de Bsale según cuánto calzan con la versión elegida. auto = índice de la ficha, solo si una calza claramente. */
+  function suggest(entries, cand, id, tipo) {
+    var r = cand.map(function (x, i) {
+      var o = priceOptions(entries, x.it.nombre), me = o.filter(function (p) { return p.id === id && p.tipo === (tipo || ''); })[0] || o.filter(function (p) { return p.id === id; })[0];
+      return { i: i, gap: me ? o[0].score - me.score : 99, score: me ? me.score : -99, aviso: x.aviso };
+    });
+    r.sort(function (a, b) { return !!a.aviso - !!b.aviso || a.gap - b.gap || b.score - a.score || a.i - b.i; });
+    var a = r[0], b = r[1], ok = a && !a.aviso && a.gap === 0 && !(b && !b.aviso && b.gap === 0 && b.score === a.score);
+    return { order: r.map(function (x) { return x.i; }), auto: ok ? a.i : -1 };
   }
   function potential(clp, cfg) {
     if (clp == null) return 'Revisar';
@@ -239,7 +255,7 @@
     events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; });
     events.forEach(function (e) {
       if (e.anula || dead[e.id]) return;
-      var k = e.sku ? 'S' + e.sku : 'N' + e.code + '|' + (e.nombre || '') + '|' + (e.nota || '');
+      var k = e.sku ? 'S' + e.sku : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || ''].join('|');
       if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0 }); order.push(k); }
       by[k].cantidad += e.cantidad;
       ['usd', 'rareza', 'tipoPrecio', 'edicion'].forEach(function (f) { if (e[f] != null && e[f] !== '') by[k][f] = e[f]; });
@@ -247,6 +263,6 @@
     return { list: order.map(function (k) { return by[k]; }), dead: dead };
   }
 
-  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, candidates: candidates, searchText: searchText, priceOptions: priceOptions, potential: potential, parseTemplate: parseTemplate, totals: totals };
+  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Cards = api;
 })(this);

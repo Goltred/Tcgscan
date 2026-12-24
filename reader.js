@@ -15,15 +15,18 @@
   };
   PASSES[''] = [PASSES.digimon[0], PASSES.onepiece[0], PASSES.pokemon[0], PASSES.magic[0], PASSES.yugioh[0], PASSES.dragonball[0], PASSES.gundam[0], PASSES.onepiece[1], PASSES.pokemon[1], PASSES.magic[1], PASSES.yugioh[1], PASSES.digimon[1]];
   var CLOSE = [[[0, 0, 1, 1], 130, 0, '6'], [[0, 0, 1, 1], 180, 0, '11'], [[0, 0, 1, 1], 130, 1, '6'], [[0, 0, 1, 1], 130, 2, '6']];
-  var worker = null, loading = null;
+  var workers = [], loading = null, last = {};
 
+  function create() {
+    var base = new URL('vendor/tesseract/', location.href).href;
+    return Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', workerBlobURL: false, gzip: true })
+      .then(function (w) { return w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/•. ', tessedit_pageseg_mode: '6', user_defined_dpi: '300' }).then(function () { w.free = Promise.resolve(); workers.push(w); return w; }); });
+  }
+  // Un segundo lector lee otra zona al mismo tiempo; en equipos modestos queda uno solo.
   function init() {
     if (loading) return loading;
-    var base = new URL('vendor/tesseract/', location.href).href;
-    loading = Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', workerBlobURL: false, gzip: true })
-      .then(function (w) { worker = w; return w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/•. ', tessedit_pageseg_mode: '6', user_defined_dpi: '300' }); })
-      .then(function () { return worker; });
-    loading.catch(function () { loading = null; });
+    loading = create();
+    loading.then(function () { if ((navigator.hardwareConcurrency || 4) >= 4 && (navigator.deviceMemory || 4) > 2) create().catch(function () {}); }, function () { loading = null; });
     return loading;
   }
 
@@ -61,15 +64,31 @@
   async function read(src, rect, game, close, parse, alive, attempt) {
     var fit = close ? 1 : FIT[(attempt || 0) % FIT.length];
     rect = { x: rect.x + rect.w * (1 - fit) / 2, y: rect.y + rect.h * (1 - fit) / 2, w: rect.w * fit, h: rect.h * fit };
-    var w = await init(), found = [], texts = [];
-    for (var p of close ? CLOSE : PASSES[game] || PASSES['']) {
-      if (alive && !alive()) return { found: [], text: '' };
-      var z = p[0], c = crop(src, rect.x + rect.w * z[0], rect.y + rect.h * z[1], rect.w * z[2], rect.h * z[3], p[1], p[2]);
-      if (w.psm !== p[3]) { await w.setParameters({ tessedit_pageseg_mode: p[3] }); w.psm = p[3]; }
-      var t = (await w.recognize(c)).data.text, list = parse(t);
-      texts.push(t); found = found.concat(list);
-      if (list.length && list[0].known && list[0].sure) break;
+    await init();
+    var passes = close ? CLOSE : PASSES[game] || PASSES[''], id = close ? 'close' : game, found = [], texts = [], done = false, next = 0;
+    // Parte por la zona que funcionó en la carta anterior.
+    var order = passes.map(function (p, i) { return i; }).sort(function (a, b) { return (b === last[id]) - (a === last[id]) || a - b; });
+    async function work(w) {
+      while (!done && next < order.length) {
+        if (alive && !alive()) { done = true; break; }
+        var i = order[next++], p = passes[i], z = p[0], c = crop(src, rect.x + rect.w * z[0], rect.y + rect.h * z[1], rect.w * z[2], rect.h * z[3], p[1], p[2]);
+        if (w.psm !== p[3]) { await w.setParameters({ tessedit_pageseg_mode: p[3] }); w.psm = p[3]; }
+        var t = (await w.recognize(c)).data.text;
+        if (done) break;
+        var list = parse(t);
+        texts.push(t); found = found.concat(list);
+        if (list.length && list[0].known && list[0].sure) { done = true; last[id] = i; }
+      }
     }
+    // Termina con el primer código conocido y limpio; el otro lector acaba lo suyo antes de tomar la carta siguiente.
+    await new Promise(function (ok, no) {
+      Promise.all(workers.map(function (w) {
+        var job = w.free.then(function () { return done ? null : work(w); });
+        w.free = job.catch(function () {});
+        return job.then(function () { if (done) ok(); });
+      })).then(ok, no);
+    });
+    if (alive && !alive()) return { found: [], text: '' };
     // Un código que sale en varias pasadas pesa más que una lectura suelta.
     var by = {}, out = [];
     found.forEach(function (c) { if (by[c.key]) { by[c.key].score += c.score + 1; by[c.key].sure = by[c.key].sure || c.sure; } else out.push(by[c.key] = c); });

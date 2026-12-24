@@ -18,12 +18,13 @@ App web instalable (PWA) para inventariar cartas sueltas con la cámara del celu
 ## Usar
 1. Elige el juego. "Todos" también funciona, pero es más lento y se equivoca más.
 2. Pon la carta completa dentro del marco, con buena luz y sin reflejos. Si no la lee, usa "Acercar solo al código".
-3. Compara la carta con la imagen de referencia, elige la versión y la cantidad, y toca Agregar.
-4. Lista → Descargar Excel. Trae las cartas con ficha, las fichas por crear y el registro.
+3. Tu foto aparece junto a las imágenes de cada versión, con la más parecida primero. Toca la que sea igual a tu carta; toca la imagen grande para ampliarla.
+4. Elige la terminación (Normal, Foil, Reverse…) mirando el brillo: por la imagen no se distingue. Revisa la ficha de Bsale propuesta y la cantidad, y toca Agregar.
+5. Lista → Descargar Excel. Trae las cartas con ficha, las fichas por crear y el registro.
 
-La app no modifica Bsale. La imagen de referencia necesita internet; lo demás funciona sin conexión después de escanear la primera carta.
+La app no modifica Bsale. Las imágenes necesitan internet (se bajan de TCGplayer; tu foto no sale del teléfono); lo demás funciona sin conexión después de escanear la primera carta.
 
 ## Archivos
-- `cards.js`: códigos de cada juego, cruce con Bsale y precios. `reader.js`: recorte y lectura. `app.js`: pantallas.
+- `cards.js`: códigos de cada juego, cruce con Bsale y precios. `reader.js`: recorte y lectura. `match.js`: parecido entre la foto y las imágenes. `app.js`: pantallas.
 - `vendor/`: SheetJS 0.18.5 y Tesseract.js 7.0.0 (Apache-2.0).
 - Al cambiar el código, cambia `CACHE` en `sw.js` para que los celulares bajen la versión nueva.

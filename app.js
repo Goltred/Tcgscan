@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var VERSION = '0.1.0', C = Cards;
+  var VERSION = '0.2.0', C = Cards;
   var S = { items: [], index: C.buildIndex([]), prices: {}, events: [], cfg: { usd: 1000, unidad: 2000, lote: 500, game: '', close: false } };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -41,7 +41,8 @@
   }
 
   // ---------- Cámara ----------
-  var stream = null, busy = false, paused = false, ignore = '', misses = 0, tries = 0, recent = [];
+  var stream = null, busy = false, paused = false, ignore = '', misses = 0, tries = 0, recent = [], since = 0, view0 = null, checking = '', doubt = {}, speeds = [];
+  function now() { return performance.now(); }
   function layout() {
     var W = $('stage').clientWidth, H = $('stage').clientHeight, f = $('frame'), w, h;
     if (S.cfg.close) { w = W * .86; h = w * .2; } else { h = Math.min(H * .94, W * .94 * 88 / 63); w = h * 63 / 88; }
@@ -58,7 +59,7 @@
       var tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
       $('btnTorch').classList.toggle('hidden', !cap.torch);
       if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
-      await Reader.init(); ignore = ''; recent = []; loop();
+      await Reader.init(); ignore = ''; recent = []; view0 = null; since = now(); loop();
     } catch (e) {
       stop(); msg(e.name === 'NotAllowedError' ? 'El navegador no tiene permiso para usar la cámara. Actívalo en los ajustes del sitio.' : 'No se pudo abrir la cámara: ' + e.message);
     }
@@ -75,24 +76,44 @@
         var l = layout(), k = Math.min(v.videoWidth / l.W, v.videoHeight / l.H), rw = l.w * k, rh = l.h * k;
         shot.width = rw; shot.height = rh;
         shot.getContext('2d').drawImage(v, (v.videoWidth - rw) / 2, (v.videoHeight - rh) / 2, rw, rh, 0, 0, rw, rh);
-        var r = await Reader.read(shot, { x: 0, y: 0, w: rw, h: rh }, S.cfg.game, S.cfg.close, parse, function () { return stream && !paused; }, tries);
+        // El tiempo se cuenta desde que cambia lo que ve la cámara.
+        var pic = S.cfg.close ? null : Match.snap(v, { x: (v.videoWidth - rw) / 2, y: (v.videoHeight - rh) / 2, w: rw, h: rh }, v.videoWidth, v.videoHeight);
+        if (pic) { var f = Match.center(pic); if (!view0 || Match.like(view0, f) < .5) { since = now(); doubt = {}; } view0 = f; }
+        var r = await Reader.read(shot, { x: 0, y: 0, w: rw, h: rh }, S.cfg.game, S.cfg.close, parseLive, function () { return stream && !paused; }, tries);
         if (paused || !stream) continue;
         var c = r.found[0];
         if (!c) { tries++; if (++misses > 2) { ignore = ''; recent = []; msg(hint()); } continue; }
         misses = 0;
         if (c.key === ignore) { msg('Registrada. Pasa a la siguiente carta'); continue; }
-        // Siempre se pide leer dos veces lo mismo: un solo dígito mal leído puede ser el código de otra carta.
+        // Un solo dígito mal leído puede ser el código de otra carta: basta una lectura si la imagen coincide; si no, se pide leer dos veces lo mismo.
+        if (pic && c.known) check(c, pic);
         // El encuadre se mantiene mientras lee bien; si las lecturas no coinciden, se prueba otro.
-        if (recent.filter(function (k) { return k === c.key; }).length >= (c.known ? 1 : 2)) { recent = []; hit(c); } else { if (recent.length) tries++; recent = recent.concat(c.key).slice(-4); msg('Leyendo ' + c.code + '…'); }
+        if (recent.filter(function (k) { return k === c.key; }).length >= (doubt[c.key] ? 3 : c.known ? 1 : 2)) { recent = []; hit(c, pic); } else { if (recent.length) tries++; recent = recent.concat(c.key).slice(-4); msg('Leyendo ' + c.code + '…'); }
       }
     } catch (e) { fail(e); stop(); }
     busy = false;
   }
-  function hit(c) {
+  function ids(c) { return C.versions(entries(c)).map(function (x) { return x.id; }).filter(Boolean); }
+  // Un código cuya imagen no se parece a la carta pierde prioridad, para que el lector siga buscando.
+  function parseLive(t) { return parse(t).map(function (c) { if (doubt[c.key]) { c.sure = false; c.score = 0; } return c; }).sort(function (a, b) { return b.score - a.score; }); }
+  function check(c, pic) {
+    if (checking === c.key || doubt[c.key]) return;
+    var list = ids(c); if (!list.length || list.length > 30) return;
+    checking = c.key;
+    Match.rank(pic, list).then(function (r) {
+      // Solo vale si nadie la mostró antes y la última lectura sigue siendo esta carta.
+      if (r && r.list[0].like < .45) { doubt[c.key] = true; tries++; }
+      if (c.sure && r && r.list[0].like >= .65 && stream && !paused && ignore !== c.key && recent[recent.length - 1] === c.key) { recent = []; hit(c, pic); }
+    }).catch(function () {}).then(function () { checking = ''; });
+  }
+  function hit(c, pic) {
+    var s = (now() - since) / 1000; speeds = speeds.concat(s).slice(-30); speedInfo();
     ignore = c.key; if (navigator.vibrate) navigator.vibrate(40);
     $('frame').classList.add('hit'); setTimeout(function () { $('frame').classList.remove('hit'); }, 400);
-    msg(''); show(c);
+    msg(''); show(c, null, pic, s);
   }
+  function sec(s) { return s.toFixed(1).replace('.', ',') + ' s'; }
+  function speedInfo() { $('version').textContent = 'Versión ' + VERSION + (speeds.length ? ' · Lectura: ' + sec(speeds.slice().sort(function (a, b) { return a - b; })[speeds.length >> 1]) + ' por carta (mitad de las últimas ' + speeds.length + ')' : ''); }
   async function photo(file) {
     try {
       msg('Leyendo la foto…');
@@ -101,49 +122,110 @@
       var r = { found: [] };
       for (var i = 0; i < Reader.FIT.length && !(r.found[0] && r.found[0].known); i++) r = await Reader.read(b, r0, S.cfg.game, false, parse, null, i);
       if (!r.found.length) r = await Reader.read(b, { x: 0, y: 0, w: w, h: h }, S.cfg.game, true, parse);
-      if (r.found.length) { msg(''); show(r.found[0]); } else msg('No pude leer el código. Prueba más cerca, con buena luz y sin reflejos, o escríbelo abajo.');
+      if (r.found.length) { msg(''); show(r.found[0], null, Match.snap(b, r0, w, h)); } else msg('No pude leer el código. Prueba más cerca, con buena luz y sin reflejos, o escríbelo abajo.');
     } catch (e) { fail(e); msg(''); }
   }
 
   // ---------- Ficha de la carta ----------
-  function close() { $('sheet').classList.add('hidden'); paused = false; }
-  function show(c, forced) {
+  function close() { $('sheet').classList.add('hidden'); $('zoom').classList.add('hidden'); paused = false; since = now(); turn++; }
+  var FIN = { 'Holofoil': 'Holo', 'Reverse Holofoil': 'Reverse', '1st Edition': '1ª edición', '1st Edition Holofoil': '1ª edición holo', 'Unlimited': 'Ilimitada', 'Unlimited Holofoil': 'Ilimitada holo', 'Limited': 'Limitada' };
+  var NOTE = { codigo: 'mismo nombre, pero otro código en Bsale', otro: 'mismo código, pero otro nombre' };
+  var NONE = 'ninguna', turn = 0;
+  /* Pantalla de una carta: primero la versión (con imágenes), después la terminación, la ficha de Bsale y la cantidad. */
+  function show(c, forced, pic, secs) {
     paused = true;
-    var cand = forced ? [{ it: forced, aviso: '' }] : C.candidates(S.index, c, entries), list = cand.map(function (x) { return x.it; }), sel = list.length === 1 && !cand[0].aviso ? 0 : -1, pr = [], ps = 0, raw = entries(c), qty = 1;
-    var NOTE = { codigo: 'mismo nombre, pero otro código en Bsale', otro: 'mismo código, pero otro nombre' };
-    // Si ninguna ficha calza bien, se puede guardar como carta sin ficha.
-    if (cand.length && cand.every(function (x) { return x.aviso; })) list.push(null);
-    function reprice() { var it = list[sel]; pr = C.priceOptions(raw, it ? it.nombre : ''); ps = 0; }
-    reprice();
+    var me = ++turn, raw = entries(c), vers = C.versions(raw), cand = forced ? [{ it: forced, aviso: '' }] : C.candidates(S.index, c, entries);
+    var ver = null, tipo = '', order = cand.map(function (x, i) { return i; }), fic = -1, touched = false, all = false, qty = 1, FIRST = 6;
+    function money(usd) { var v = clp(usd); return v == null ? 'Sin precio' : '$' + fmt(v); }
+    function range(x) { var p = x.tipos.map(function (t) { return x.precios[t]; }).filter(function (n) { return n != null; }); return !p.length ? 'Sin precio' : p.length > 1 && clp(Math.min.apply(null, p)) !== clp(Math.max.apply(null, p)) ? money(Math.min.apply(null, p)) + ' a ' + fmt(clp(Math.max.apply(null, p))) : money(p[0]); }
+    function ready() { return (!vers.length || ver) && !(ver && ver !== NONE && ver.tipos.length > 1 && !tipo) && (!cand.length || fic !== -1); }
+    function price() { return ver && ver !== NONE && (tipo || ver.tipos.length < 2) ? { usd: tipo ? ver.precios[tipo] : null } : null; }
+    function img(id, size, alt) { return '<img crossorigin="anonymous" alt="' + esc(alt) + '" src="' + Match.url(id, size) + '">'; }
+    function noImage(root) { root.querySelectorAll('img').forEach(function (i) { i.onerror = function () { this.parentNode.textContent = 'Sin imagen'; }; }); }
+
+    // Al cambiar la versión o la terminación se vuelve a proponer la ficha; -2 = guardar sin ficha.
+    function propose() {
+      if (forced) { fic = 0; return; }
+      if (!cand.length) return;
+      if (ver && ver !== NONE) { var s = C.suggest(raw, cand, ver.id, tipo); order = s.order; fic = ver.tipos.length > 1 && !tipo ? -1 : s.auto; }
+      else fic = (!vers.length || ver === NONE) && cand.length === 1 && !cand[0].aviso ? 0 : -1;
+    }
+    function pick(x) { ver = x; tipo = x !== NONE && x.tipos.length === 1 ? x.tipos[0] : ''; propose(); }
+
+    $('card').innerHTML = '<p class="muted" id="cCode"></p><h2 id="cName"></h2><div id="cPair" class="pair"></div><p id="cHint" role="status"></p><div id="cGrid" class="grid"></div><button id="cAll" class="hidden"></button>' +
+      '<div id="cKind"></div><div id="cFicha"></div><div id="cPrice"></div>' +
+      '<div class="foot"><div class="stepper"><button id="less" aria-label="Menos">−</button><input id="qty" type="number" min="1" inputmode="numeric" value="1" aria-label="Cantidad"><button id="more" aria-label="Más">+</button></div><div class="actions"><button id="no">Descartar</button><button id="ok" class="primary">Agregar</button></div></div>';
+    $('cCode').textContent = c.code + (c.game ? ' · ' + C.GAMES[c.game] : '') + (secs ? ' · leída en ' + sec(secs) : '');
+    var mine = pic ? pic.toDataURL('image/jpeg', .85) : '';
+
+    function hint(t, warn) { $('cHint').textContent = t || ''; $('cHint').className = warn ? 'new' : 'muted'; }
+    function drawGrid() {
+      var list = all ? vers : vers.slice(0, FIRST);
+      if (ver && ver !== NONE && list.indexOf(ver) < 0) list = list.concat(ver);
+      $('cGrid').innerHTML = !vers.length ? '' : list.map(function (x) {
+        return '<button class="ver" data-id="' + x.id + '"><div class="im">' + img(x.id, '200w', '') + '</div><span>' + esc(x.nombre) + '</span><span class="muted">' + esc(x.set) + '</span><b>' + range(x) + '</b></button>';
+      }).join('') + '<button class="ver" data-id="' + NONE + '"><div class="im">Ninguna de estas</div><span>Guardar sin precio</span></button>';
+      noImage($('cGrid'));
+      $('cAll').classList.toggle('hidden', all || vers.length <= FIRST); $('cAll').textContent = 'Ver las ' + vers.length + ' versiones';
+      mark();
+    }
+    function mark() { $('cGrid').querySelectorAll('.ver').forEach(function (b) { var on = !!ver && b.dataset.id === String(ver === NONE ? NONE : ver.id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
     function draw() {
-      var it = list[sel], p = pr[ps], v = p ? clp(p.usd) : null, pot = C.potential(v, S.cfg);
-      $('card').innerHTML = (p && p.id ? '<img id="ref" class="ref" alt="Imagen de referencia" src="https://tcgplayer-cdn.tcgplayer.com/product/' + p.id + '_200w.jpg">' : '') +
-        '<p class="muted">' + esc(c.code) + (c.game ? ' · ' + esc(C.GAMES[c.game]) : '') + '</p>' +
-        '<h2>' + esc(it ? it.nombre : list.length && sel < 0 ? 'Elige la versión' : (p ? p.nombre : 'Carta sin ficha en Bsale')) + '</h2>' +
-        (it && p && !p.mismo ? '<p class="new">En TCGplayer este código es "' + esc(p.nombre) + '". Revisa que la ficha corresponda a tu carta.</p>' : '') +
-        (it && it.code && cand[sel].aviso === 'codigo' ? '<p class="new">En Bsale tiene el código ' + esc(it.code) + '; quedará anotado para corregirla.</p>' : '') +
-        (list.length > 1 ? '<div class="opts">' + list.map(function (x, i) { return '<button class="opt' + (i === sel ? ' on' : '') + '" data-i="' + i + '">' + (x ? '<span>' + esc(x.nombre) + (cand[i].aviso ? '<br><small class="new">' + NOTE[cand[i].aviso] + '</small>' : '') + '</span>' : 'Ninguna: guardar sin ficha') + '</button>'; }).join('') + '</div>' : '') +
-        (!it && (!list.length || sel >= 0) ? '<p class="new">No está en Bsale. Se guarda en la lista de fichas por crear.</p><label>Nombre o versión<input id="nota" value="' + esc(c.nota || '') + '" placeholder="Ej: foil, español"></label>' : '') +
-        (p ? '<div class="price"><span>' + esc(p.rareza || 'Rareza sin dato') + '<br><span class="tag ' + (pot[7] === 'p' ? 'u' : pot === 'Revisar' ? 'r' : 'l') + '">' + pot + '</span></span><b>' + (v == null ? 'Sin precio' : '$' + fmt(v)) + '</b></div><p class="muted">TCGplayer, EE. UU.' + (p.usd == null ? '' : ': US$' + p.usd.toFixed(2)) + '</p>' +
-          (pr.length > 1 ? '<label>Precio usado<select id="pr">' + pr.slice(0, 40).map(function (x, i) { return '<option value="' + i + '"' + (i === ps ? ' selected' : '') + '>' + esc([x.nombre, x.tipo, x.set, x.usd == null ? 'sin precio' : 'US$' + x.usd.toFixed(2)].filter(Boolean).join(' · ')) + '</option>'; }).join('') + '</select></label>' : '')
-          : '<p class="muted">Sin precio ni rareza para este código.</p>') +
-        '<div class="stepper"><button id="less" aria-label="Menos">−</button><input id="qty" type="number" min="1" inputmode="numeric" value="' + qty + '" aria-label="Cantidad"><button id="more" aria-label="Más">+</button></div>' +
-        '<div class="actions"><button id="no">Descartar</button><button id="ok" class="primary"' + (list.length && sel < 0 ? ' disabled' : '') + '>Agregar</button></div>';
-      $('card').querySelectorAll('.opt').forEach(function (b) { b.onclick = function () { keep(); sel = +b.dataset.i; reprice(); draw(); }; });
-      if ($('ref')) $('ref').onerror = function () { this.remove(); };
-      if ($('pr')) $('pr').onchange = function () { keep(); ps = +this.value; draw(); };
-      $('less').onclick = function () { keep(); qty = Math.max(1, qty - 1); $('qty').value = qty; };
-      $('more').onclick = function () { keep(); qty++; $('qty').value = qty; };
-      $('no').onclick = function () { close(); };
-      $('ok').onclick = function () {
-        keep(); this.disabled = true; var it = list[sel], p = pr[ps];
-        add({ id: uid(), ts: new Date().toISOString(), code: c.code, game: (it && it.game) || c.game || '', sku: it ? it.sku : '', nombre: it ? it.nombre : (p ? p.nombre : ''), nota: [c.nota, it && cand[sel].aviso ? 'Revisar ficha: ' + NOTE[cand[sel].aviso] : ''].filter(Boolean).join('. '), cantidad: qty,
-          usd: p ? p.usd : null, rareza: p ? p.rareza : '', edicion: p ? p.set : '', tipoPrecio: p ? p.tipo : '' })
-          .then(function () { close(); toast('Agregada: ' + qty + ' × ' + (it ? it.nombre : c.code)); }, function (e) { fail(e); $('ok').disabled = false; });
-      };
+      var v = ver && ver !== NONE ? ver : null, it = fic >= 0 ? cand[fic].it : null, p = price(), val = p ? clp(p.usd) : null, pot = C.potential(val, S.cfg);
+      $('cName').textContent = v ? v.nombre : it ? it.nombre : ver === NONE ? c.code : vers.length ? 'Elige la versión' : cand.length ? 'Elige la ficha' : 'Carta sin ficha en Bsale';
+      $('cPair').innerHTML = (mine ? '<figure><figcaption>Tu carta</figcaption><button class="pic" data-zoom="mine" aria-label="Ampliar tu foto"><img alt="Foto de tu carta" src="' + mine + '"></button></figure>' : '') +
+        (vers.length ? '<figure><figcaption>Versión elegida</figcaption>' + (v ? '<button class="pic" data-zoom="' + v.id + '" aria-label="Ampliar la versión elegida">' + img(v.id, '400w', v.nombre) + '</button>' : '<div class="pic">' + (ver === NONE ? 'Ninguna' : 'Toca una imagen') + '</div>') + '</figure>' : '');
+      noImage($('cPair'));
+      $('cKind').innerHTML = v && v.tipos.length > 1 ? '<p class="muted">¿Cómo es la tuya? Mira el brillo, por la imagen no se distingue.</p><div class="kinds">' + v.tipos.map(function (t) { return '<button data-t="' + esc(t) + '" aria-pressed="' + (t === tipo) + '"' + (t === tipo ? ' class="on"' : '') + '>' + esc(FIN[t] || t) + '<small>' + money(v.precios[t]) + '</small></button>'; }).join('') + '</div>' : '';
+      var x = fic >= 0 ? cand[fic] : null;
+      $('cFicha').innerHTML = forced ? '<p class="muted">Ficha de Bsale: ' + esc(forced.nombre) + '</p>' : cand.length ? '<label>Ficha de Bsale<select id="fic"><option value="-1"' + (fic === -1 ? ' selected' : '') + ' disabled>Elige la ficha</option>' + order.map(function (i) { return '<option value="' + i + '"' + (i === fic ? ' selected' : '') + '>' + esc(cand[i].it.nombre) + (cand[i].aviso ? ' (' + NOTE[cand[i].aviso] + ')' : '') + '</option>'; }).join('') + '<option value="-2"' + (fic === -2 ? ' selected' : '') + '>Ninguna: guardar sin ficha</option></select></label>' + (x && x.aviso === 'codigo' ? '<p class="new">En Bsale tiene el código ' + esc(x.it.code) + '; quedará anotado para corregirla.</p>' : '') : '';
+      if (!forced && cand.length && fic === -1 && v && (v.tipos.length < 2 || tipo)) $('cFicha').innerHTML += '<p class="new">Ninguna ficha calza con seguridad con esta versión. Elige una o guárdala sin ficha.</p>';
+      if (!it && (!cand.length || fic === -2)) $('cFicha').innerHTML += '<p class="new">No está en Bsale. Se guarda en la lista de fichas por crear.</p><label>Nota<input id="nota" value="' + esc(c.nota || '') + '" placeholder="Ej: español, dañada"></label>';
+      $('cPrice').innerHTML = p ? '<div class="price"><span>' + esc(v.rareza || 'Rareza sin dato') + '<br><span class="tag ' + (pot[7] === 'p' ? 'u' : pot === 'Revisar' ? 'r' : 'l') + '">' + pot + '</span></span><b>' + (val == null ? 'Sin precio' : '$' + fmt(val)) + '</b></div><p class="muted">TCGplayer, EE. UU.' + (p.usd == null ? '' : ': US$' + p.usd.toFixed(2)) + '</p>' : !vers.length ? '<p class="muted">Sin imágenes, precio ni rareza para este código. ' + (Object.keys(S.prices).length ? '' : 'Carga los archivos de precios en Ajustes para verlos.') + '</p>' : '';
+      if ($('fic')) $('fic').onchange = function () { keep(); fic = +this.value; draw(); };
+      $('ok').disabled = !ready();
+      $('ok').textContent = ready() ? 'Agregar' : vers.length && !ver ? 'Elige la versión' : v && v.tipos.length > 1 && !tipo ? 'Elige la terminación' : 'Elige la ficha';
     }
     function keep() { qty = Math.max(1, parseInt($('qty').value, 10) || 1); if ($('nota')) c.nota = $('nota').value.trim(); }
-    draw(); $('sheet').classList.remove('hidden');
+
+    $('cGrid').onclick = function (e) {
+      var b = e.target.closest('.ver'); if (!b) return;
+      keep(); touched = true; pick(b.dataset.id === NONE ? NONE : vers.filter(function (x) { return String(x.id) === b.dataset.id; })[0]); mark(); draw();
+    };
+    $('cAll').onclick = function () { all = true; drawGrid(); };
+    $('cKind').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; keep(); tipo = b.dataset.t; propose(); draw(); };
+    $('cPair').onclick = function (e) {
+      var b = e.target.closest('[data-zoom]'); if (!b) return;
+      $('zoom').innerHTML = b.dataset.zoom === 'mine' ? '<img alt="Foto de tu carta" src="' + mine + '">' : img(b.dataset.zoom, 'in_1000x1000', 'Versión elegida'); $('zoom').classList.remove('hidden');
+    };
+    $('less').onclick = function () { keep(); qty = Math.max(1, qty - 1); $('qty').value = qty; };
+    $('more').onclick = function () { keep(); qty++; $('qty').value = qty; };
+    $('no').onclick = close;
+    $('ok').onclick = function () {
+      keep(); this.disabled = true;
+      var v = ver && ver !== NONE ? ver : null, x = fic >= 0 ? cand[fic] : null, it = x && x.it, p = price();
+      add({ id: uid(), ts: new Date().toISOString(), code: c.code, game: (it && it.game) || c.game || '', sku: it ? it.sku : '', nombre: it ? it.nombre : (v ? v.nombre : ''), nota: [c.nota, x && x.aviso ? 'Revisar ficha: ' + NOTE[x.aviso] : ''].filter(Boolean).join('. '), cantidad: qty,
+        usd: p ? p.usd : null, rareza: v ? v.rareza : '', edicion: v ? v.set : '', tipoPrecio: tipo, version: v ? v.nombre : '', idTcg: v ? v.id : null })
+        .then(function () { close(); toast('Agregada: ' + qty + ' × ' + (it ? it.nombre : c.code)); }, function (e) { fail(e); $('ok').disabled = false; });
+    };
+
+    if (vers.length === 1) pick(vers[0]); else propose();
+    drawGrid(); draw(); $('sheet').classList.remove('hidden'); $('card').scrollTop = 0;
+    if (!vers.length) return;
+    if (!pic) { hint(vers.length > 1 ? 'Toca la versión igual a tu carta.' : ''); return; }
+    hint('Comparando con tu carta…');
+    Match.rank(pic, vers.map(function (x) { return x.id; })).then(function (r) {
+      if (me !== turn) return;
+      if (!r) return hint('No pude bajar las imágenes para comparar. Elige por el nombre.', true);
+      var pos = {}; r.list.forEach(function (x, i) { pos[x.id] = i; });
+      // Si ya tocó una versión, no se mueve nada bajo el dedo.
+      if (!touched) { keep(); vers.sort(function (a, b) { return pos[a.id] - pos[b.id]; }); if (vers.length > 1 && r.best) pick(vers[0]); FIRST = Math.max(6, r.group ? r.twins.length + 1 : 0); drawGrid(); draw(); }
+      if (!r.same) hint(vers.length > 1 ? 'Ninguna imagen se parece mucho a tu foto. Compara con cuidado y revisa el código.' : 'La imagen no se parece mucho a tu foto. Revisa el código.', true);
+      else if (vers.length === 1) hint('');
+      else if (r.best) hint('Marqué la más parecida. Confirma que sea igual a la tuya.');
+      else if (r.twins.length) hint('Las primeras ' + (r.twins.length + 1) + ' se ven casi iguales. Fíjate en el sello, el texto y el brillo.', true);
+      else hint('Hay varias parecidas. Toca la que sea igual a la tuya.', true);
+    }).catch(fail);
   }
   function add(e) { return run('events', 'readwrite', function (s) { return s.put(e); }).then(function () { S.events.push(e); render(); }); }
 
@@ -163,7 +245,7 @@
   function view(e) { var v = clp(e.usd); return { v: v, pot: C.potential(v, S.cfg) }; }
   function row(e, btn) {
     var x = view(e);
-    return '<li><span class="t">' + esc(e.nombre || e.code) + (e.nota ? ' (' + esc(e.nota) + ')' : '') + '<br><span class="muted">' + esc([e.code, e.rareza, x.v == null ? 'sin precio' : '$' + fmt(x.v)].filter(Boolean).join(' · ')) + (e.sku ? '' : ' · <span class="new">sin ficha</span>') + '</span></span>' + (btn ? '' : '<span class="tag ' + (x.pot === 'Vender por unidad' ? 'u' : x.pot === 'Revisar' ? 'r' : 'l') + '">' + x.pot + '</span>') + '<span class="qty">' + e.cantidad + '</span>' + (btn || '') + '</li>';
+    return '<li><span class="t">' + esc(e.nombre || e.code) + (e.nota ? ' (' + esc(e.nota) + ')' : '') + '<br><span class="muted">' + esc([e.code, FIN[e.tipoPrecio] || e.tipoPrecio, e.rareza, x.v == null ? 'sin precio' : '$' + fmt(x.v)].filter(Boolean).join(' · ')) + (e.sku ? '' : ' · <span class="new">sin ficha</span>') + '</span></span>' + (btn ? '' : '<span class="tag ' + (x.pot === 'Vender por unidad' ? 'u' : x.pot === 'Revisar' ? 'r' : 'l') + '">' + x.pot + '</span>') + '<span class="qty">' + e.cantidad + '</span>' + (btn || '') + '</li>';
   }
   function render() {
     var t = C.totals(S.events), units = 0, val = 0, nw = 0;
@@ -179,7 +261,7 @@
   function save(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 3e4); }
   function workbook() {
     var t = C.totals(S.events), wb = XLSX.utils.book_new();
-    function line(e) { var x = view(e); return { 'SKU': e.sku, 'Carta': e.nombre || '', 'Cantidad': e.cantidad, 'Código': e.code, 'Juego': C.GAMES[e.game] || '', 'Nota': e.nota || '', 'Edición': e.edicion || '', 'Rareza': e.rareza || '', 'Precio usado': e.tipoPrecio || '', 'US$ TCGplayer': e.usd == null ? '' : e.usd, 'Referencia CLP': x.v == null ? '' : x.v, 'Total CLP': x.v == null ? '' : x.v * e.cantidad, 'Potencial': x.pot }; }
+    function line(e) { var x = view(e); return { 'SKU': e.sku, 'Carta': e.nombre || '', 'Cantidad': e.cantidad, 'Código': e.code, 'Juego': C.GAMES[e.game] || '', 'Nota': e.nota || '', 'Edición': e.edicion || '', 'Rareza': e.rareza || '', 'Terminación': FIN[e.tipoPrecio] || e.tipoPrecio || '', 'Versión TCGplayer': e.version || '', 'US$ TCGplayer': e.usd == null ? '' : e.usd, 'Referencia CLP': x.v == null ? '' : x.v, 'Total CLP': x.v == null ? '' : x.v * e.cantidad, 'Potencial': x.pot }; }
     function sheet(name, rows, empty) { XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Aviso': empty }]), name); }
     sheet('Con ficha en Bsale', t.list.filter(function (e) { return e.sku; }).map(line), 'No hay cartas con ficha.');
     sheet('Fichas por crear', t.list.filter(function (e) { return !e.sku; }).map(line), 'No hay fichas por crear.');
@@ -221,9 +303,17 @@
     setTemplate((await get('items')) || []);
     for (var g of Object.keys(C.GAMES)) { var p = await get('precios:' + g); if (p) S.prices[g] = p; }
     pricesInfo(); chips(); layout(); render();
-    $('cUsd').value = S.cfg.usd; $('cUnit').value = S.cfg.unidad; $('cLot').value = S.cfg.lote; $('version').textContent = 'Versión ' + VERSION;
+    $('cUsd').value = S.cfg.usd; $('cUnit').value = S.cfg.unidad; $('cLot').value = S.cfg.lote; speedInfo();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   }).catch(fail);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  $('zoom').onclick = function () { this.classList.add('hidden'); this.innerHTML = ''; };
+  // Deja el lector listo antes de la primera carta.
+  setTimeout(function () { Reader.init().catch(function () {}); }, 800);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    // Al llegar una versión nueva, la página se recarga sola si no se está usando la cámara ni hay una carta abierta.
+    var had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (had && !stream && $('sheet').classList.contains('hidden')) location.reload(); had = true; });
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
   window.GD = { S: S, parse: parse, photo: photo, workbook: workbook, show: show };
 })();
