@@ -147,6 +147,17 @@
     return out.sort(function (x, y) { return y.score - x.score; });
   }
 
+  /* Códigos que se diferencian del leído en un solo dígito del número: [{key, code, game}]. */
+  function near(c) {
+    var at = c.key.indexOf('K:') === 0 ? /^(\D*)(\d+)(.*)$/ : /^(.*?)(\d+)()$/, a = at.exec(c.key.slice(2)), b = at.exec(c.code), out = [];
+    if (!a || !b) return out;
+    for (var i = 0; i < b[2].length; i++) for (var d = 0; d < 10; d++) {
+      var n = b[2].slice(0, i) + d + b[2].slice(i + 1);
+      if (n !== b[2] && +n) out.push({ key: c.key.slice(0, 2) + a[1] + int(n) + a[3], code: b[1] + n + b[3], game: c.game });
+    }
+    return out;
+  }
+
   /* Fichas de Bsale para un código leído, primero las que calzan exacto (código e idioma). */
   function match(index, c) {
     var list = (index.by[c.key] || []).filter(function (it) { return !c.game || !it.game || it.game === c.game || c.key.indexOf('B:') !== 0; });
@@ -283,6 +294,6 @@
     return { list: order.map(function (k) { return by[k]; }), dead: dead };
   }
 
-  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
+  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, near: near, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Cards = api;
 })(this);

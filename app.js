@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var VERSION = '0.3.0', C = Cards;
+  var VERSION = '0.3.1', C = Cards;
   var S = { items: [], index: C.buildIndex([]), cat: {}, events: [], cfg: { usd: 1000, unidad: 2000, lote: 500, game: '', close: false } };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -146,7 +146,7 @@
   /* Prueba varios encuadres de la misma foto. Un solo dígito mal leído puede ser el código de otra carta:
      basta una lectura si la imagen coincide; si no, se pide leer dos veces lo mismo, y tres si la imagen no se parece. */
   async function identify(src, rect, close, pic, alive, step) {
-    var fits = Reader.fits(close), votes = {}, seen = {}, doubt = {}, checked = {}, end = now() + LIMIT;
+    var fits = Reader.fits(close), votes = {}, seen = {}, doubt = {}, alike = {}, end = now() + LIMIT;
     // Un código cuya imagen no se parece pierde prioridad, para que el lector siga buscando.
     function read(t) { return parse(t).map(function (c) { if (doubt[c.key]) { c.sure = false; c.score = 0; } return c; }).sort(function (a, b) { return b.score - a.score; }); }
     for (var i = 0; i < fits.length && now() < end; i++) {
@@ -156,20 +156,38 @@
       if (!alive()) return null;
       var c = r.found[0]; if (!c) continue;
       votes[c.key] = (votes[c.key] || 0) + 1; seen[c.key] = c;
-      if (pic && c.known && !checked[c.key]) {
-        checked[c.key] = true; var list = ids(c);
+      if (pic && c.known && !(c.key in alike)) {
+        alike[c.key] = null; var list = ids(c);
         if (list.length && list.length <= 30) {
           step('Leí ' + c.code + '. Comparando con su imagen…', base + .85 / fits.length);
           var m = await Match.rank(pic, list).catch(function () { return null; });
           if (!alive()) return null;
           if (m && c.sure && m.list[0].like >= .65) return c;
+          if (m) alike[c.key] = m.list[0].like;
           if (m && m.list[0].like < .45) doubt[c.key] = true;
         }
       }
-      if (votes[c.key] >= (doubt[c.key] || !c.known ? 3 : 2)) return c;
+      // La misma foto puede repetir el mismo error: si la imagen se pudo comparar, dos lecturas iguales no bastan.
+      if (votes[c.key] >= (c.known ? 2 : 3) && (alike[c.key] == null || alike[c.key] >= .6)) return c;
     }
+    if (pic) { var fixed = await rescue(Object.keys(seen).map(function (k) { return seen[k]; }), pic, alive, step); if (fixed || !alive()) return fixed; }
     // Se acabaron los intentos: sirve un código que existe y no contradice la imagen. La pantalla siguiente deja compararlo.
     return Object.keys(seen).filter(function (k) { return seen[k].known && !doubt[k]; }).sort(function (a, b) { return votes[b] - votes[a] || seen[b].score - seen[a].score; }).map(function (k) { return seen[k]; })[0] || null;
+  }
+  /* Un dígito mal leído se corrige buscando, entre los códigos vecinos, la carta cuya imagen sí es la de la foto. */
+  async function rescue(list, pic, alive, step) {
+    list.sort(function (a, b) { return b.score - a.score; });
+    for (var i = 0; i < list.length && i < 2; i++) {
+      var own = {}, all = [];
+      C.near(list[i]).concat(list[i]).forEach(function (n) { ids(n).slice(0, 4).forEach(function (id) { own[id] = n; all.push(id); }); });
+      if (!all.length || all.length > 90) continue;
+      step('Leí ' + list[i].code + ', pero no estoy seguro. Comparando con cartas de código parecido…', .97);
+      var m = await Match.rank(pic, all).catch(function () { return null; }); if (!alive()) return null;
+      if (!m) return null;
+      var top = m.list[0], other = m.list.filter(function (x) { return own[x.id].key !== own[top.id].key; })[0];
+      if (top.like >= .65 && (!other || top.like - other.like >= .08)) { var c = own[top.id]; return { key: c.key, code: c.code, game: c.game, known: true, sure: true, score: 6 }; }
+    }
+    return null;
   }
   function sec(s) { return s.toFixed(1).replace('.', ',') + ' s'; }
   function speedInfo() { $('version').textContent = 'Versión ' + VERSION + (speeds.length ? ' · Lectura: ' + sec(speeds.slice().sort(function (a, b) { return a - b; })[speeds.length >> 1]) + ' por carta (mitad de las últimas ' + speeds.length + ')' : ''); }

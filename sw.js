@@ -1,5 +1,5 @@
 /* Guarda la app en el equipo para que funcione sin conexión. */
-var CACHE = 'gd-cartas-v0.3.0', DATA = 'gd-cartas-datos-2', T = 'vendor/tesseract/';
+var CACHE = 'gd-cartas-v0.3.1', DATA = 'gd-cartas-datos-2', T = 'vendor/tesseract/';
 var FILES = ['./', 'index.html', 'styles.css', 'cards.js', 'reader.js', 'match.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/xlsx.full.min.js', T + 'tesseract.min.js', T + 'worker.min.js', T + 'lang/eng.traineddata.gz'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); })); });
 // Solo borra versiones viejas de esta app: puede compartir dominio con la de inventario.
