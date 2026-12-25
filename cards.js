@@ -264,22 +264,51 @@
   }
 
   /* Suma los registros vigentes por ficha (o por código, si no tiene ficha). */
-  function totals(events) {
-    var dead = {}, by = {}, order = [], live = [], fic = {};
-    // { anula: id } quita un registro; { ficha: id, sku, nombre } le cambia la ficha de Bsale (vale la más reciente).
-    events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; else if (e.ficha && !(fic[e.ficha] && fic[e.ficha].ts > e.ts)) fic[e.ficha] = e; });
+  /* Los registros nunca se modifican: cada cambio es otro registro, así los respaldos de varios equipos se pueden juntar.
+       { anula: id }                  quita un registro
+       { ficha: id, sku, nombre }     le cambia la ficha de Bsale
+       { mueve: id, caja }            lo cambia de caja
+       { saca: id, cantidad }         descuenta unidades (venta, o traslado parcial si trae mov)
+       { cargadas: [ids] }            ya se cargaron en Bsale: no se exportan de nuevo
+       { defCaja: caja, nombre, terminada, borrada }
+     En ficha, mueve y defCaja vale el más reciente. origen: registro del que salió una parte trasladada.
+     Devuelve live (cartas vigentes, con .cargada), list (agrupadas, solo las que faltan por cargar), cajas y retiros. */
+  function totals(events, porCaja) {
+    var dead = {}, fic = {}, mov = {}, out = {}, ok = {}, def = {}, live = [], base = {}, retiros = [];
+    function last(m, k, e) { if (!(m[k] && m[k].ts > e.ts)) m[k] = e; }
+    events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; });
     events.forEach(function (e) {
-      if (e.anula || e.ficha || dead[e.id]) return;
-      var f = fic[e.id]; if (f) e = Object.assign({}, e, { sku: f.sku, nombre: f.nombre, nota: f.nota, descartadas: f.descartadas });
-      live.push(e);
-      var k = e.sku ? ['S' + e.sku, e.idTcg || '', e.tipoPrecio || '', e.nota || ''].join('|') : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || '', e.idioma || ''].join('|');
-      if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0, ids: [] }); order.push(k); }
-      by[k].cantidad += e.cantidad; by[k].ids.push(e.id);
+      if (e.anula || dead[e.id]) return;
+      if (e.ficha) last(fic, e.ficha, e);
+      else if (e.mueve) last(mov, e.mueve, e);
+      else if (e.defCaja) last(def, e.defCaja, e);
+      else if (e.cargadas) e.cargadas.forEach(function (i) { ok[i] = 1; });
+      else if (e.saca) { out[e.saca] = (out[e.saca] || 0) + e.cantidad; if (!e.mov) retiros.push(e); }
+      else live.push(e);
+    });
+    var cajas = Object.keys(def).filter(function (k) { return !def[k].borrada; }).map(function (k) { return { id: k, nombre: def[k].nombre, terminada: !!def[k].terminada }; })
+      .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es', { numeric: true }); }), hay = {};
+    cajas.forEach(function (x) { hay[x.id] = 1; });
+    live = live.map(function (e) {
+      var f = fic[e.id], k = mov[e.id] ? mov[e.id].caja : e.caja;
+      e = Object.assign({}, e, { cantidad: e.cantidad - (out[e.id] || 0), caja: hay[k] ? k : '', cargada: !!(ok[e.id] || ok[e.origen]) });
+      if (f) Object.assign(e, { sku: f.sku, nombre: f.nombre, nota: f.nota, descartadas: f.descartadas });
+      return base[e.id] = e;
+    }).filter(function (e) { return e.cantidad > 0; });
+    return { live: live, list: group(live.filter(function (e) { return !e.cargada; }), porCaja), cajas: cajas, retiros: retiros.map(function (x) { return { id: x.id, ts: x.ts, cantidad: x.cantidad, e: base[x.saca] }; }).filter(function (x) { return x.e; }) };
+  }
+  /* Junta los registros de la misma carta y versión. porCaja: una fila por cada caja. */
+  function group(live, porCaja) {
+    var by = {}, order = [];
+    live.forEach(function (e) {
+      var k = (porCaja ? e.caja + '#' : '') + (e.sku ? ['S' + e.sku, e.idTcg || '', e.tipoPrecio || '', e.nota || ''].join('|') : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || '', e.idioma || ''].join('|'));
+      if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0, cargadas: 0, ids: [], partes: [] }); order.push(by[k]); }
+      by[k].cantidad += e.cantidad; if (e.cargada) by[k].cargadas += e.cantidad; by[k].ids.push(e.id); by[k].partes.push(e);
       ['usd', 'rareza', 'tipoPrecio', 'edicion'].forEach(function (f) { if (e[f] != null && e[f] !== '') by[k][f] = e[f]; });
     });
-    return { list: order.map(function (k) { return by[k]; }), live: live };
+    return order;
   }
 
-  var api = { GAMES: GAMES, LANG: LANG, fold: fold, norm: norm, parseName: parseName, buildIndex: buildIndex, buildRows: buildRows, search: search, langOf: langOf, printed: printed, nueva: nueva, match: match, candidates: candidates, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
+  var api = { GAMES: GAMES, LANG: LANG, fold: fold, norm: norm, parseName: parseName, buildIndex: buildIndex, buildRows: buildRows, search: search, langOf: langOf, printed: printed, nueva: nueva, match: match, candidates: candidates, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals, group: group };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Cards = api;
 })(this);

@@ -18,13 +18,14 @@
 <nav>
   <button data-tab="find" class="on">Buscar</button>
   <button data-tab="list">Lista</button>
+  <button data-tab="boxes">Cajas</button>
   <button data-tab="setup">Ajustes</button>
 </nav>
 <main>
   <section id="tab-find">
     <div id="needTemplate" class="warn hidden">Carga la plantilla de Bsale en <b>Ajustes</b> para reconocer las cartas que ya tienen ficha.</div>
     <div id="games" class="chips" role="group" aria-label="Juego"></div>
-    <div class="search"><input id="q" type="search" placeholder="Nombre o código de la carta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Nombre o código de la carta"></div>
+    <div class="search"><label class="cur"><span>Caja actual</span><select id="box"></select></label><input id="q" type="search" placeholder="Nombre o código de la carta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Nombre o código de la carta"></div>
     <div id="filters" class="filters hidden">
       <select id="fRare" aria-label="Rareza"></select>
       <select id="fSet" aria-label="Edición"></select>
@@ -49,14 +50,25 @@
           <li>Copia la hoja <b>Stock</b> completa, con sus títulos, y pégala ahí.</li>
           <li>Elige la sucursal y <b>Recepcionar</b>, que suma lo ingresado. "Actualizar Stock" es para corregir existencias.</li>
           <li>Prueba primero con una sola carta y revisa su stock.</li>
-          <li>Cuando esté todo cargado, vuelve aquí y toca "Empezar lista nueva", para no ingresarlo dos veces.</li>
+          <li>Vuelve aquí y toca "Ya lo cargué en Bsale", para no ingresarlo dos veces. La app sigue recordando en qué caja está cada carta.</li>
         </ol>
         <p>Las cartas sin ficha van en la hoja <b>Fichas nuevas</b>: complétala con precio e impuesto, créalas en Productos → Importar y después carga la hoja <b>Stock fichas nuevas</b>.</p>
       </details>
-      <button id="btnWipe" class="danger wide">Empezar lista nueva</button>
+      <button id="btnWipe" class="wide">Ya lo cargué en Bsale</button>
+      <div id="loads"></div>
     </div>
     <select id="filter" aria-label="Filtro"><option value="">Todas las cartas</option><option value="nuevas">Sin ficha en Bsale</option><option>Vender por unidad</option><option>Revisar</option><option>Vender en lote</option></select>
     <ul id="list" class="items"></ul>
+  </section>
+  <section id="tab-boxes" class="hidden">
+    <input id="bq" type="search" placeholder="Buscar en todas las cajas" autocomplete="off" aria-label="Buscar en las cajas">
+    <div id="boxHead" class="hidden"></div>
+    <ul id="boxList" class="items"></ul>
+    <button id="btnBox" class="primary wide">Nueva caja</button>
+    <ul id="boxCards" class="items hidden"></ul>
+    <button id="btnMove" class="primary wide hidden"></button>
+    <div id="outBox" class="hidden"><h2>Últimas que sacaste</h2><ul id="outs" class="items"></ul></div>
+    <button id="btnBoxes" class="wide">Descargar contenido de las cajas</button>
   </section>
   <section id="tab-setup" class="hidden">
     <div class="box">
@@ -80,7 +92,7 @@
     </div>
     <div class="box">
       <h2>4. Limpiar datos</h2>
-      <p>Borra de este equipo la lista de cartas, las fichas de Bsale o los ajustes. Tú eliges cuáles.</p>
+      <p>Borra de este equipo la lista de cartas con sus cajas, las fichas de Bsale o los ajustes. Tú eliges cuáles.</p>
       <button id="btnClear" class="danger wide">Limpiar datos locales</button>
     </div>
     <p id="version" class="muted"></p>

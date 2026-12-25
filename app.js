@@ -1,8 +1,8 @@
 (function () {
   'use strict';
-  var VERSION = '0.5.0', C = Cards, PAGE = 30;
+  var VERSION = '0.6.0', C = Cards, PAGE = 30;
   var S = { items: [], index: C.buildIndex([]), cat: {}, rows: {}, events: [], cfg: null };
-  var BASE = { usd: 1000, unidad: 2000, lote: 500, game: '', idioma: 'Inglés' }; S.cfg = Object.assign({}, BASE);
+  var BASE = { usd: 1000, unidad: 2000, lote: 500, game: '', idioma: 'Inglés', caja: '', excel: null }; S.cfg = Object.assign({}, BASE);
   var FIN = { 'Holofoil': 'Holo', 'Reverse Holofoil': 'Reverse', '1st Edition': '1ª edición', '1st Edition Holofoil': '1ª edición holo', 'Unlimited': 'Ilimitada', 'Unlimited Holofoil': 'Ilimitada holo', 'Limited': 'Limitada' };
   var NOTE = { codigo: 'mismo nombre, pero otro código en Bsale', otro: 'mismo código, pero otro nombre' };
   function $(id) { return document.getElementById(id); }
@@ -106,7 +106,7 @@
     var q = $('q').value.trim(), l = loading();
     if (q.length >= 2) msg((!shown.length ? (l ? '' : found.length ? 'Ninguna carta con esos filtros.' : 'No encontré "' + q + '". Prueba con otra parte del nombre' + (S.cfg.game ? ' o con otro juego.' : '.')) : fmt(shown.length) + (shown.length === 1 ? ' carta' : ' cartas') + (last ? ' para "' + last + '"' : '')) + (l ? (shown.length ? '. ' : '') + l : ''));
   }
-  // Cuántas de cada carta van en la lista.
+  // Cuántas de cada carta están registradas, en cualquier caja.
   function marks() {
     var n = {}; C.totals(S.events).live.forEach(function (e) { if (e.idTcg) n[e.idTcg] = (n[e.idTcg] || 0) + e.cantidad; });
     $('results').querySelectorAll('.ver').forEach(function (b) { var g = b.querySelector('.got'), x = n[b.dataset.id]; g.classList.toggle('hidden', !x); g.textContent = x ? '✓ ' + x : ''; });
@@ -125,11 +125,11 @@
     }
     function record() {
       var x = fic >= 0 ? cand[fic] : null, it = x && x.it;
-      return { id: uid(), ts: new Date().toISOString(), code: c.code, game: r.game, sku: it ? it.sku : '', nombre: it ? it.nombre : v.nombre, nota: note(x), descartadas: fic === -2 ? cand.map(function (y) { return y.it.sku; }) : [], cantidad: qty, idioma: idioma,
+      return { id: uid(), ts: new Date().toISOString(), code: c.code, game: r.game, sku: it ? it.sku : '', nombre: it ? it.nombre : v.nombre, nota: note(x), descartadas: fic === -2 ? cand.map(function (y) { return y.it.sku; }) : [], cantidad: qty, caja: S.cfg.caja, idioma: idioma,
         usd: tipo ? v.precios[tipo] : null, rareza: v.rareza, edicion: v.set, tipoPrecio: tipo, unico: v.tipos.length < 2, version: v.nombre, idTcg: v.id };
     }
     $('card').innerHTML = '<div class="top"><button class="pic" id="big" aria-label="Ampliar imagen">' + img(v.id, '400w', v.nombre) + '</button><div><h2>' + esc(v.nombre) + '</h2><p>' + esc(v.sigla.filter(Boolean).join(' · ') || 'Rareza sin dato') + '</p><p class="muted">' + esc(C.GAMES[r.game]) + '<br>' + esc(v.set) + '<br>' + esc(c.code) + '</p><div id="cPrice"></div></div></div>' +
-      '<div id="cKind"></div><p class="lab">Idioma</p><div id="cLang" class="kinds small"></div><div id="cFicha"></div>' +
+      '<div id="cKind"></div><p class="lab">Idioma</p><div id="cLang" class="kinds small"></div><div id="cFicha"></div><div id="cWhere">' + where(v.id) + '</div>' +
       '<div class="foot"><div class="stepper"><button id="less" aria-label="Menos">−</button><input id="qty" type="number" min="1" inputmode="numeric" value="1" aria-label="Cantidad"><button id="more" aria-label="Más">+</button></div><div class="actions"><button id="no">Volver</button><button id="ok" class="primary">Agregar</button></div></div>';
     $('big').querySelector('img').onerror = function () { this.parentNode.textContent = 'Sin imagen'; };
     function paint() {
@@ -145,7 +145,7 @@
       else if (fic === -2) { var n = C.nueva(record()); h += '<p class="new">' + (S.items.length ? (cand.length && !any ? 'No hay ficha en ' + idioma.toLowerCase() + '. ' : 'No está en Bsale. ') : 'Sin plantilla de Bsale cargada. ') + 'Quedará como ficha nueva: ' + esc(n.nombre + ' ' + n.variante) + '</p>'; }
       $('cFicha').innerHTML = h;
       if ($('fic')) $('fic').onchange = function () { fic = +this.value; paint(); };
-      $('ok').disabled = need || fic === -1; $('ok').textContent = need ? 'Elige la terminación' : fic === -1 ? 'Elige la ficha' : 'Agregar';
+      $('ok').disabled = need || fic === -1; $('ok').textContent = need ? 'Elige la terminación' : fic === -1 ? 'Elige la ficha' : S.cfg.caja ? 'Agregar a ' + boxName(S.cfg.caja) : 'Agregar';
     }
     function keep() { qty = Math.max(1, parseInt($('qty').value, 10) || 1); }
     $('big').onclick = function () { $('zoom').innerHTML = img(v.id, 'in_1000x1000', v.nombre); $('zoom').classList.remove('hidden'); };
@@ -155,9 +155,95 @@
     $('more').onclick = function () { keep(); $('qty').value = ++qty; };
     $('qty').onfocus = function () { this.select(); };
     $('no').onclick = close;
-    $('ok').onclick = function () { keep(); this.disabled = true; var e = record(); add([e]).then(function () { close(); toast('Agregada: ' + qty + ' × ' + e.nombre); }, function (x) { fail(x); $('ok').disabled = false; }); };
+    $('ok').onclick = function () { keep(); this.disabled = true; var e = record(); add([e]).then(function () { close(); toast('Agregada: ' + qty + ' × ' + e.nombre + (e.caja ? ' en ' + boxName(e.caja) : '')); }, function (x) { fail(x); $('ok').disabled = false; }); };
     propose(); paint(); $('sheet').classList.remove('hidden'); $('card').scrollTop = 0;
   }
+
+  // ---------- Cajas ----------
+  var boxes = [], openBox = null, inBox = [], tot = null, picked = {};
+  function boxName(id) { var b = boxes.filter(function (x) { return x.id === id; })[0]; return b ? b.nombre : 'Sin caja'; }
+  function boxOptions(sel, extra) { return '<option value=""' + (sel ? '' : ' selected') + '>Sin caja</option>' + boxes.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === sel ? ' selected' : '') + '>' + esc(b.nombre) + (b.terminada ? ' (terminada)' : '') + '</option>'; }).join('') + (extra ? '<option value="+">+ Nueva caja…</option>' : ''); }
+  function where(id) {
+    var n = {}; tot.live.forEach(function (e) { if (e.idTcg === id) n[e.caja] = (n[e.caja] || 0) + e.cantidad; });
+    var k = Object.keys(n); if (!k.length) return '';
+    return '<p class="' + (k.some(function (x) { return x !== S.cfg.caja; }) ? 'new' : 'muted') + '">Ya tienes ' + k.map(function (x) { return '<b>' + fmt(n[x]) + '</b> ' + (x ? 'en ' + esc(boxName(x)) : 'sin caja'); }).join(', ') + '.</p>';
+  }
+  function useBox(id) { S.cfg.caja = id; saveCfg(); paintBox(); }
+  function paintBox() { $('box').innerHTML = boxOptions(S.cfg.caja, true); }
+  function define(b, change) { return Object.assign({ id: uid(), ts: new Date().toISOString(), defCaja: b.id, nombre: b.nombre, terminada: b.terminada }, change); }
+  /* Pide un nombre. b = caja que se renombra, o null para crear una. then recibe el id. */
+  function nameBox(b, then) {
+    $('card').innerHTML = '<h2>' + (b ? 'Cambiar nombre' : 'Nueva caja') + '</h2><label>Nombre, igual al que tiene escrito la caja<input id="bName" maxlength="40" autocomplete="off" value="' + esc(b ? b.nombre : '') + '"></label><div class="actions"><button id="no">Volver</button><button id="ok" class="primary">' + (b ? 'Guardar' : 'Crear caja') + '</button></div>';
+    $('sheet').classList.remove('hidden'); $('bName').focus(); $('no').onclick = close;
+    $('bName').onkeydown = function (e) { if (e.key === 'Enter') $('ok').click(); };
+    $('ok').onclick = function () {
+      var n = $('bName').value.trim().replace(/\s+/g, ' '), k = C.norm(n); if (!k) return toast('Escribe un nombre');
+      if (boxes.some(function (x) { return C.norm(x.nombre) === k && !(b && x.id === b.id); })) return toast('Ya existe una caja con ese nombre');
+      // El id sale del nombre: si dos equipos crean "Caja 3", al juntar respaldos es la misma caja.
+      var id = b ? b.id : boxes.some(function (x) { return x.id === k; }) ? k + ' ' + uid() : k;
+      this.disabled = true; add([define({ id: id, nombre: n, terminada: !!(b && b.terminada) })]).then(function () { close(); then(id); }, fail);
+    };
+  }
+  /* Toma n unidades de una fila. to = caja de destino, o null si salen de la tienda. Primero salen las ya cargadas en Bsale. */
+  function take(g, n, to) {
+    var out = [], now = new Date().toISOString();
+    g.partes.slice().sort(function (a, b) { return b.cargada - a.cargada; }).forEach(function (e) {
+      var q = Math.min(n, e.cantidad); if (!q) return; n -= q;
+      if (to === null) return out.push({ id: uid(), ts: now, saca: e.id, cantidad: q });
+      if (q === e.cantidad) return out.push({ id: uid(), ts: now, mueve: e.id, caja: to });
+      var x = Object.assign({}, e, { id: uid(), ts: now, cantidad: q, caja: to, origen: e.origen || e.id }); delete x.cargada;
+      out.push({ id: uid(), ts: now, saca: e.id, cantidad: q, mov: true }, x);
+    });
+    return out;
+  }
+  function cards(n) { return fmt(n) + (n === 1 ? ' carta' : ' cartas'); }
+  function count(l) { return l.reduce(function (a, e) { return a + e.cantidad; }, 0); }
+  function renderBoxes() {
+    var q = C.norm($('bq').value), one = openBox !== null, b = boxes.filter(function (x) { return x.id === openBox; })[0];
+    if (openBox && !b) { openBox = null; one = false; }
+    $('boxList').classList.toggle('hidden', one || !!q); $('btnBox').classList.toggle('hidden', one || !!q); $('boxHead').classList.toggle('hidden', !one); $('boxCards').classList.toggle('hidden', !one && !q);
+    $('bq').placeholder = one ? 'Buscar en ' + boxName(openBox) : 'Buscar en todas las cajas';
+    var by = {}; tot.live.forEach(function (e) { var x = by[e.caja] = by[e.caja] || { n: 0, v: 0 }; x.n += e.cantidad; x.v += (clp(e.usd) || 0) * e.cantidad; });
+    function line(id, name, done) { var x = by[id] || { n: 0, v: 0 }; return '<li><button class="open" data-box="' + esc(id) + '"><b>' + esc(name) + '</b><span class="muted">' + cards(x.n) + ' · $' + fmt(x.v) + (id && id === S.cfg.caja ? ' · caja actual' : '') + '</span></button>' + (id ? '<span class="tag ' + (done ? 'u' : 'r') + '">' + (done ? 'Terminada' : 'En curso') + '</span>' : '') + '</li>'; }
+    $('boxList').innerHTML = (by[''] ? line('', 'Sin caja') : '') + boxes.map(function (x) { return line(x.id, x.nombre, x.terminada); }).join('') || '<li class="muted">Todavía no hay cajas. Crea una para empezar.</li>';
+    if (one) {
+      var n = (by[openBox] || { n: 0 }).n;
+      $('boxHead').innerHTML = '<button data-a="back">← Todas las cajas</button><h2>' + esc(boxName(openBox)) + '</h2><p class="muted">' + cards(n) + (b ? b.terminada ? ' · Terminada' : ' · En curso' : '') + '</p><div class="kinds">' +
+        (b ? (openBox === S.cfg.caja ? '' : '<button data-a="use">Ingresar cartas aquí</button>') + '<button data-a="done">' + (b.terminada ? 'Volver a abrir' : 'Marcar terminada') + '</button><button data-a="name">Cambiar nombre</button>' : '') + (n ? '<button data-a="all">Mover todo</button>' : b ? '<button data-a="del">Eliminar caja</button>' : '') + '</div>';
+    }
+    if (one || q) {
+      inBox = C.group(tot.live.filter(function (e) { return !one || e.caja === openBox; }), true).filter(function (e) { var t = ' ' + C.norm([e.nombre, e.version, e.code, e.edicion].join(' ')) + ' '; return q.split(' ').every(function (w) { return t.indexOf(' ' + w) >= 0; }); })
+        .sort(function (x, y) { return one && !openBox ? (x.partes[x.partes.length - 1].ts < y.partes[y.partes.length - 1].ts ? 1 : -1) : (x.nombre || '').localeCompare(y.nombre || '', 'es', { numeric: true }); });
+      $('boxCards').innerHTML = inBox.slice(0, 300).map(function (e, i) { return row(e, '<button data-mv="' + i + '">Mover o sacar</button>', !one).replace('<li>', '<li><input type="checkbox" data-pick="' + i + '" aria-label="Elegir ' + esc(e.nombre || e.code).replace(/\$/g, '$$$$') + '"' + (e.ids.every(function (k) { return picked[k]; }) ? ' checked' : '') + '>'); }).join('') + (inBox.length > 300 ? '<li class="muted">Hay ' + fmt(inBox.length - 300) + ' más: usa el buscador.</li>' : '') || '<li class="muted">No hay cartas aquí.</li>';
+    }
+    if (!one && !q) picked = {}; paintPicked();
+    var last = tot.retiros.slice(-5).reverse(); $('outBox').classList.toggle('hidden', !last.length || one || !!q);
+    $('outs').innerHTML = last.map(function (x) { return '<li><span class="t">' + x.cantidad + ' × ' + esc(x.e.nombre || x.e.code) + '<br><span class="muted">' + new Date(x.ts).toLocaleDateString('es-CL') + ' · ' + esc(boxName(x.e.caja)) + '</span></span><button data-undo="' + esc(x.id) + '">Deshacer</button></li>'; }).join('');
+    $('btnBoxes').disabled = !tot.live.length;
+  }
+  function moveSheet(g, to) {
+    var free = g.cantidad - g.cargadas;
+    $('card').innerHTML = '<h2>' + esc(g.nombre || g.code) + '</h2><p class="muted">' + esc([boxName(g.caja) + ': ' + cards(g.cantidad), g.edicion, FIN[g.tipoPrecio] || g.tipoPrecio].filter(Boolean).join(' · ')) + '</p><label>Cuántas<input id="qty" type="number" min="1" max="' + g.cantidad + '" inputmode="numeric" value="' + g.cantidad + '"></label><label>Mover a<select id="to">' + boxOptions(to || g.caja, true) + '</select></label><button id="mv" class="primary wide">Mover</button><button id="out" class="danger wide">Sacar: se vendió o ya no está</button><p class="muted">Sacar no descuenta stock en Bsale.' + (free ? ' ' + cards(free) + (free === 1 ? ' todavía no se carga' : ' todavía no se cargan') + ' en Bsale; si las sacas, tampoco irán en el Excel.' : '') + '</p><button id="no" class="wide">Volver</button>';
+    $('sheet').classList.remove('hidden'); $('no').onclick = close; $('qty').onfocus = function () { this.select(); }; pickBox(function (id) { moveSheet(g, id); });
+    function go(to, t) { var n = parseInt($('qty').value, 10); if (!(n > 0 && n <= g.cantidad)) return toast('Escribe una cantidad entre 1 y ' + g.cantidad); add(take(g, n, to)).then(function () { close(); toast(t + n); }, fail); }
+    $('mv').onclick = function () { var to = $('to').value; if (to === g.caja) return toast('Elige otra caja'); go(to, 'Movidas a ' + boxName(to) + ': '); };
+    $('out').onclick = function () { go(null, 'Sacadas: '); };
+  }
+  /* Mueve completas las cartas de l (registros vigentes). */
+  function moveMany(l, to) {
+    $('card').innerHTML = '<h2>Mover ' + cards(count(l)) + '</h2><label>A la caja<select id="to">' + boxOptions(to || '', true) + '</select></label><div class="actions"><button id="no">Volver</button><button id="ok" class="primary">Mover</button></div>';
+    $('sheet').classList.remove('hidden'); $('no').onclick = close; pickBox(function (id) { moveMany(l, id); });
+    $('ok').onclick = function () {
+      var to = $('to').value, m = l.filter(function (e) { return e.caja !== to; }); if (!m.length) return toast('Elige otra caja');
+      add(m.map(function (e) { return { id: uid(), ts: new Date().toISOString(), mueve: e.id, caja: to }; })).then(function () { picked = {}; renderBoxes(); close(); toast('Movidas a ' + boxName(to) + ': ' + cards(count(m))); }, fail);
+    };
+  }
+  /* En el selector de destino, "Nueva caja" la crea y vuelve a la misma pantalla con ella elegida. */
+  function pickBox(back) { $('to').onchange = function () { if (this.value === '+') nameBox(null, back); }; }
+  function paintPicked() {
+    var l = pickedCards(); $('btnMove').classList.toggle('hidden', !l.length); $('btnMove').textContent = 'Mover ' + cards(count(l)) + (l.length === 1 ? ' elegida' : ' elegidas');
+  }
+  function pickedCards() { return tot.live.filter(function (e) { return picked[e.id]; }); }
 
   // ---------- Fichas de cartas ya agregadas ----------
   function note(x) { return x && x.aviso ? 'Revisar ficha: ' + NOTE[x.aviso] : ''; }
@@ -221,40 +307,65 @@
   function view(e) { var v = clp(e.usd); return { v: v, pot: C.potential(v, S.cfg) }; }
   // Una ficha creada desde el Excel se reconoce por su SKU al volver a cargar la plantilla.
   function skuOf(e) { if (e.sku) return e.sku; var n = C.nueva(e).sku; return n && S.sku && S.sku[n] ? n : ''; }
-  function row(e, btn) {
+  function row(e, btn, box) {
     var x = view(e);
-    return '<li>' + (e.idTcg ? img(e.idTcg, '200w') : '') + '<span class="t">' + esc(e.nombre || e.code) + '<br><span class="muted">' + esc([e.nombre && e.nombre.indexOf(e.code) >= 0 ? '' : e.code, FIN[e.tipoPrecio] || e.tipoPrecio, e.sku ? '' : e.idioma, x.v == null ? 'sin precio' : '$' + fmt(x.v)].filter(Boolean).join(' · ')) + (skuOf(e) ? '' : ' · <span class="new">sin ficha</span>') + '</span></span><span class="qty">' + e.cantidad + '</span>' + btn + '</li>';
+    return '<li>' + (e.idTcg ? img(e.idTcg, '200w') : '') + '<span class="t">' + esc(e.nombre || e.code) + '<br><span class="muted">' + esc([e.nombre && e.nombre.indexOf(e.code) >= 0 ? '' : e.code, FIN[e.tipoPrecio] || e.tipoPrecio, e.sku ? '' : e.idioma, box && (tot.cajas.length || e.caja) ? boxName(e.caja) : '', x.v == null ? 'sin precio' : '$' + fmt(x.v)].filter(Boolean).join(' · ')) + (skuOf(e) ? '' : ' · <span class="new">sin ficha</span>') + '</span></span><span class="qty">' + e.cantidad + '</span>' + btn + '</li>';
   }
   var groups = [];
+  function when(ts) { return new Date(ts).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); }
+  /* Cargas a Bsale ya marcadas, de la más reciente a la más antigua. */
+  function loads() { var dead = {}; S.events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; }); return S.events.filter(function (e) { return e.cargadas && !dead[e.id]; }).map(function (e) { return { id: e.id, ts: e.ts, n: e.n }; }).sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }); }
   function render() {
-    var t = C.totals(S.events), units = 0, val = 0, nw = 0;
+    var t = tot = C.totals(S.events, true), units = 0, val = 0, nw = 0, kinds = C.group(t.live.filter(function (e) { return !e.cargada; })).length; boxes = t.cajas;
+    if (S.cfg.caja && !boxes.some(function (b) { return b.id === S.cfg.caja; })) S.cfg.caja = '';
+    paintBox(); renderBoxes();
     t.list.forEach(function (e) { units += e.cantidad; val += (clp(e.usd) || 0) * e.cantidad; if (!skuOf(e)) nw += e.cantidad; });
-    $('status').textContent = fmt(units) + (units === 1 ? ' carta' : ' cartas');
-    $('sums').innerHTML = [['Cartas', fmt(units)], ['Versiones distintas', fmt(t.list.length)], ['Valor de referencia', '$' + fmt(val)], ['Sin ficha en Bsale', fmt(nw)]].map(function (x) { return '<div><b>' + x[1] + '</b>' + x[0] + '</div>'; }).join('');
-    var live = t.live.slice(-15).reverse();
-    $('recent').innerHTML = live.map(function (e) { return row(e, '<button data-undo="' + esc(e.id) + '">Anular</button>'); }).join('') || '<li class="muted">Todavía no hay cartas.</li>';
+    $('status').textContent = fmt(units) + ' por cargar';
+    $('sums').innerHTML = [['Cartas por cargar', fmt(units)], ['Versiones distintas', fmt(kinds)], ['Valor de referencia', '$' + fmt(val)], ['Sin ficha en Bsale', fmt(nw)]].map(function (x) { return '<div><b>' + x[1] + '</b>' + x[0] + '</div>'; }).join('');
+    var live = t.live.filter(function (e) { return !e.cargada; }).slice(-15).reverse(), sent = loads()[0];
+    $('recent').innerHTML = live.map(function (e) { return row(e, '<button data-undo="' + esc(e.id) + '">Anular</button>', true); }).join('') || '<li class="muted">Todavía no hay cartas.</li>';
     var f = $('filter').value, st = stock();
     groups = t.list.filter(function (e) { return !f || (f === 'nuevas' ? !skuOf(e) : view(e).pot === f); }).sort(function (a, b) { return (b.usd || 0) - (a.usd || 0); });
-    $('list').innerHTML = groups.slice(0, 500).map(function (e, i) { return row(e, '<button data-edit="' + i + '">Editar</button>'); }).join('') || '<li class="muted">No hay cartas en esta vista.</li>';
+    $('list').innerHTML = groups.slice(0, 500).map(function (e, i) { return row(e, '<button data-edit="' + i + '">Editar</button>', true); }).join('') || '<li class="muted">No hay cartas en esta vista.</li>';
     $('bsaleInfo').innerHTML = '<p>' + (units ? '<b>' + fmt(sum(st.con)) + '</b> cartas listas para cargar, en ' + fmt(st.con.length) + ' SKU.' + (nw ? ' <span class="new"><b>' + fmt(nw) + '</b> sin ficha: van en una hoja aparte para crearlas.</span>' : '') : 'Agrega cartas para armar el Excel.') + '</p>';
     $('btnLink').classList.toggle('hidden', !nw || !S.items.length); $('btnExcel').disabled = $('btnWipe').disabled = !units; $('btnCopy').disabled = !st.con.length;
+    $('loads').innerHTML = sent ? '<p class="muted">Última carga marcada: ' + when(sent.ts) + ', ' + cards(sent.n) + '. <button data-undo="' + esc(sent.id) + '">Deshacer</button></p>' : '';
   }
   function edit(e) {
     var f = fichas(e), had = f.cand.map(function (x) { return x.it.sku; }).indexOf(e.sku), now = had < 0 ? -2 : had;
-    $('card').innerHTML = '<h2>' + esc(e.nombre || e.code) + '</h2><p class="muted">' + esc([e.version, e.edicion, FIN[e.tipoPrecio] || e.tipoPrecio].filter(Boolean).join(' · ')) + '</p><label>Cantidad total<input id="qty" type="number" min="1" inputmode="numeric" value="' + e.cantidad + '"></label>' + (f.cand.length && (!e.sku || had >= 0) ? '<label>Ficha de Bsale' + fichaSelect(f, e.sku, 0) + '</label>' : '') + '<div class="actions"><button id="no">Volver</button><button id="del" class="danger">Quitar</button><button id="ok" class="primary">Guardar</button></div>';
+    $('card').innerHTML = '<h2>' + esc(e.nombre || e.code) + '</h2><p class="muted">' + esc([e.version, e.edicion, FIN[e.tipoPrecio] || e.tipoPrecio, boxes.length ? boxName(e.caja) : ''].filter(Boolean).join(' · ')) + '</p><label>Cantidad<input id="qty" type="number" min="1" inputmode="numeric" value="' + e.cantidad + '"></label>' + (f.cand.length && (!e.sku || had >= 0) ? '<label>Ficha de Bsale' + fichaSelect(f, e.sku, 0) + '</label>' : '') + '<div class="actions"><button id="no">Volver</button><button id="del" class="danger">Quitar</button><button id="ok" class="primary">Guardar</button></div>';
     $('sheet').classList.remove('hidden'); $('no').onclick = close;
     function done(list, t) { add(list).then(function () { close(); toast(t); }, fail); }
     $('del').onclick = function () { done(undo(e.ids), 'Quitada'); };
     $('ok').onclick = function () {
       var n = parseInt($('qty').value, 10); if (!(n > 0)) return toast('Escribe una cantidad mayor que 0');
-      var sel = $('card').querySelector('[data-f]'), v = sel ? +sel.value : now, x = Object.assign({}, e, { id: uid(), ts: new Date().toISOString(), cantidad: n }), list = []; delete x.ids;
+      var sel = $('card').querySelector('[data-f]'), v = sel ? +sel.value : now, x = Object.assign({}, e, { id: uid(), ts: new Date().toISOString(), cantidad: n }), list = []; ['ids', 'partes', 'cargadas', 'cargada', 'origen'].forEach(function (k) { delete x[k]; });
       if (n !== e.cantidad) list = undo(e.ids).concat(x);
       if (v !== now) list = list.concat(assign(n !== e.cantidad ? Object.assign({}, e, { ids: [x.id] }) : e, v < 0 ? null : f.cand[v], f.cand));
-      if (list.length) done(list, 'Guardado'); else close();
+      if (list.length) done(list, exported(e) ? 'Guardado. Descarga el Excel de nuevo antes de cargarlo' : 'Guardado'); else close();
     };
   }
 
   // ---------- Excel para Bsale ----------
+  /* Recuerda qué cartas iban en el último Excel, para marcar después solo esas como cargadas. */
+  function remember(all) {
+    var p = tot.live.filter(function (e) { return !e.cargada; }); S.cfg.excel = { ts: new Date().toISOString(), con: [], nuevas: [] };
+    p.forEach(function (e) { if (skuOf(e)) S.cfg.excel.con.push(e.id); else if (all) S.cfg.excel.nuevas.push(e.id); }); saveCfg();
+  }
+  function exported(g) { var x = S.cfg.excel; return !!x && g.partes.some(function (e) { return x.con.concat(x.nuevas).some(function (i) { return i === e.id || i === e.origen; }); }); }
+  function markLoaded() {
+    var x = S.cfg.excel, p = tot.live.filter(function (e) { return !e.cargada; }), a = [], b = [], rest = [];
+    p.forEach(function (e) { function has(l) { return l.indexOf(e.id) >= 0 || l.indexOf(e.origen) >= 0; } (!x ? (skuOf(e) ? a : b) : has(x.con) ? a : has(x.nuevas) ? b : rest).push(e); });
+    function opt(id, l, on, t) { return l.length ? '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + t + ' (' + cards(count(l)) + ')</label>' : ''; }
+    $('card').innerHTML = '<h2>¿Qué ya cargaste en Bsale?</h2><p>Esas cartas no vuelven a salir en el Excel. La app sigue recordando en qué caja están.</p>' + opt('mCon', a, true, 'Hoja Stock') + opt('mNew', b, false, 'Hoja Stock fichas nuevas') +
+      (x ? '<p class="muted">Según el Excel del ' + when(x.ts) + '.' + (rest.length ? ' ' + cards(count(rest)) + (count(rest) === 1 ? ' agregada o cambiada después queda' : ' agregadas o cambiadas después quedan') + ' en la lista.' : '') + '</p>' : '<p class="new">Todavía no descargas un Excel desde este equipo. Marca solo lo que ya cargaste.</p>') +
+      '<div class="actions"><button id="no">Volver</button><button id="yes" class="primary">Marcar como cargadas</button></div>';
+    $('sheet').classList.remove('hidden'); $('no').onclick = close;
+    $('yes').onclick = function () {
+      var l = ($('mCon') && $('mCon').checked ? a : []).concat($('mNew') && $('mNew').checked ? b : []); if (!l.length) return toast('Marca qué cargaste');
+      this.disabled = true; add([{ id: uid(), ts: new Date().toISOString(), cargadas: l.map(function (e) { return e.id; }), n: count(l) }]).then(function () { close(); toast('Marcadas: ' + cards(count(l))); }, fail);
+    };
+  }
   function sum(l) { return l.reduce(function (a, x) { return a + x.Stock; }, 0); }
   /* con: stock por SKU existente. nuevas: fichas por crear, con su SKU propio y su stock. */
   function stock() {
@@ -262,7 +373,7 @@
     C.totals(S.events).list.forEach(function (e) {
       var k = skuOf(e), n;
       if (k) { if (!con[k]) a.push(con[k] = { SKU: k, Stock: 0 }); con[k].Stock += e.cantidad; return; }
-      n = C.nueva(e); k = n.sku || uid();
+      n = C.nueva(e); k = n.sku || n.nombre + n.variante;
       if (!nue[k]) b.push(nue[k] = Object.assign(n, { edicion: e.edicion || '', Stock: 0 })); nue[k].Stock += e.cantidad;
     });
     // Bsale no acepta la misma variante dos veces: si el nombre se repite, se le agrega la edición, y si aún así, el número de TCGplayer.
@@ -275,66 +386,88 @@
   function stamp() { var d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace(/[:T]/g, '-'); }
   function save(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 3e4); }
   function backup() { save(new Blob([JSON.stringify({ tipo: 'gd-cartas', eventos: S.events })], { type: 'application/json' }), 'cartas-respaldo-' + stamp() + '.json'); }
+  // El SKU va siempre como texto: como número, Excel lo muestra 6,83E+13 y se pierde al copiar.
+  function addSheet(wb, name, head, rows) {
+    var ws = XLSX.utils.aoa_to_sheet([head].concat(rows)); ws['!cols'] = head.map(function (h, i) { return { wch: Math.min(60, Math.max(h.length, 8, Math.max.apply(null, rows.slice(0, 200).map(function (r) { return String(r[i] == null ? '' : r[i]).length; }).concat(0))) + 2) }; });
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  }
+  function boxSheet(wb) {
+    var done = {}; boxes.forEach(function (b) { done[b.id] = b.terminada; });
+    addSheet(wb, 'Cajas', ['Caja', 'Estado', 'Código', 'Carta', 'Juego', 'Edición', 'Idioma', 'Terminación', 'Cantidad', 'Ya cargadas en Bsale', 'Por cargar', 'SKU'], C.group(tot.live, true).map(function (e) { return [boxName(e.caja), !e.caja ? '' : done[e.caja] ? 'Terminada' : 'En curso', e.code, e.nombre || '', C.GAMES[e.game] || '', e.edicion || '', e.idioma || '', FIN[e.tipoPrecio] || e.tipoPrecio || '', e.cantidad, e.cargadas, e.cantidad - e.cargadas, skuOf(e)]; })
+      .sort(function (a, b) { return a[0].localeCompare(b[0], 'es', { numeric: true }) || a[3].localeCompare(b[3], 'es', { numeric: true }); }));
+    return wb;
+  }
   function workbook() {
-    var t = C.totals(S.events), st = stock(), wb = XLSX.utils.book_new(), nom = {};
+    var t = C.totals(S.events, true), st = stock(), wb = XLSX.utils.book_new(), nom = {};
     st.nuevas.forEach(function (n) { nom[n.sku] = n; });
-    // El SKU va siempre como texto: como número, Excel lo muestra 6,83E+13 y se pierde al copiar.
-    function sheet(name, head, rows) {
-      var ws = XLSX.utils.aoa_to_sheet([head].concat(rows)); ws['!cols'] = head.map(function (h, i) { return { wch: Math.min(60, Math.max(h.length, 8, Math.max.apply(null, rows.slice(0, 200).map(function (r) { return String(r[i] == null ? '' : r[i]).length; }).concat(0))) + 2) }; });
-      XLSX.utils.book_append_sheet(wb, ws, name);
-    }
+    function sheet(name, head, rows) { addSheet(wb, name, head, rows); }
     sheet('Stock', ['SKU', 'Stock'], st.con.map(function (x) { return [x.SKU, x.Stock]; }));
     if (st.nuevas.length) {
       sheet('Fichas nuevas', ['Clasificación', 'Tipo de producto o servicio', 'Nombre Producto/Servicio', 'Variante', 'Marca', 'Permite Decimal', 'Código Barras', 'SKU', 'Controla Stock', 'Costo Neto', 'Precio Unitario', 'Nombre impuestos', 'Sucursales', 'Manejar serie de producto', 'Serie por lotes'],
         st.nuevas.map(function (n) { return ['Producto', n.tipo, n.nombre, n.variante, '', 'No', n.sku, n.sku, 'Si', '', '', '', '', 'No', 'No']; }));
       sheet('Stock fichas nuevas', ['SKU', 'Stock'], st.nuevas.filter(function (n) { return n.sku; }).map(function (n) { return [n.sku, n.Stock]; }));
     }
-    sheet('Detalle', ['SKU', 'Carta', 'Cantidad', 'En Bsale', 'Código', 'Juego', 'Idioma', 'Edición', 'Rareza', 'Terminación', 'Versión TCGplayer', 'US$ TCGplayer', 'Referencia CLP', 'Total CLP', 'Potencial', 'Nota'], t.list.map(function (e) {
+    sheet('Detalle', ['SKU', 'Carta', 'Cantidad', 'En Bsale', 'Código', 'Juego', 'Idioma', 'Edición', 'Rareza', 'Terminación', 'Versión TCGplayer', 'US$ TCGplayer', 'Referencia CLP', 'Total CLP', 'Potencial', 'Nota', 'Caja'], t.list.map(function (e) {
       var x = view(e), k = skuOf(e), n = k ? null : nom[C.nueva(e).sku], rr = C.rarity(e.game, e.rareza);
-      return [k || (n ? n.sku : ''), n ? n.nombre + ' ' + n.variante : e.nombre || '', e.cantidad, k ? 'Sí' : 'No', e.code, C.GAMES[e.game] || '', e.idioma || '', e.edicion || '', rr[1] || rr[0], FIN[e.tipoPrecio] || e.tipoPrecio || '', e.version || '', e.usd == null ? '' : e.usd, x.v == null ? '' : x.v, x.v == null ? '' : x.v * e.cantidad, x.pot, e.nota || ''];
+      return [k || (n ? n.sku : ''), n ? n.nombre + ' ' + n.variante : e.nombre || '', e.cantidad, k ? 'Sí' : 'No', e.code, C.GAMES[e.game] || '', e.idioma || '', e.edicion || '', rr[1] || rr[0], FIN[e.tipoPrecio] || e.tipoPrecio || '', e.version || '', e.usd == null ? '' : e.usd, x.v == null ? '' : x.v, x.v == null ? '' : x.v * e.cantidad, x.pot, e.nota || '', e.caja ? boxName(e.caja) : ''];
     }));
+    if (boxes.length) boxSheet(wb);
     return wb;
   }
 
   // ---------- Inicio ----------
-  function tab(n) { ['find', 'list', 'setup'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== n); }); document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === n); }); render(); }
+  function tab(n) { ['find', 'list', 'boxes', 'setup'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== n); }); document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === n); }); render(); }
   function chips() { $('games').innerHTML = [''].concat(PLAY).map(function (g) { return '<button data-g="' + g + '" aria-pressed="' + (g === S.cfg.game) + '" class="' + (g === S.cfg.game ? 'on' : '') + '">' + (g ? C.GAMES[g] : 'Todos') + '</button>'; }).join(''); }
   function file(id, fn) { $(id).onchange = function () { var fs = [].slice.call(this.files), el = this; if (!fs.length) return; Promise.resolve(fn(fs)).catch(fail).then(function () { el.value = ''; }); }; }
 
-  document.querySelector('nav').onclick = function (e) { if (e.target.dataset.tab) tab(e.target.dataset.tab); };
+  document.querySelector('nav').onclick = function (e) { var n = e.target.dataset.tab; if (n === 'boxes') { openBox = null; picked = {}; $('bq').value = ''; } if (n) tab(n); };
   $('games').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; S.cfg.game = b.dataset.g; lost = {}; saveCfg(); chips(); find(); catalogs(); };
   $('q').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 180); };
   $('q').onkeydown = function (e) { if (e.key === 'Enter') { clearTimeout(timer); find(); this.blur(); } };
   ['fRare', 'fSet', 'fBsale'].forEach(function (id) { $(id).onchange = function () { page = 1; filters(); draw(); }; });
   $('results').onclick = function (e) { var b = e.target.closest('.ver'); if (b) show(shown[+b.dataset.i]); };
   $('results').addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.parentNode.textContent = 'Sin imagen'; }, true);
-  ['recent', 'list'].forEach(function (id) { $(id).addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true); });
+  ['recent', 'list', 'boxCards'].forEach(function (id) { $(id).addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true); });
   $('btnMore').onclick = function () { page++; draw(); };
   $('recent').onclick = function (e) { var id = e.target.dataset.undo; if (id) add(undo([id])).then(function () { toast('Anulada'); }, fail); };
   $('list').onclick = function (e) { var i = e.target.dataset.edit; if (i) edit(groups[+i]); };
   $('filter').onchange = render;
   $('sheet').onclick = function (e) { if (e.target === this) close(); };
   $('zoom').onclick = function () { this.classList.add('hidden'); this.innerHTML = ''; };
-  $('btnExcel').onclick = function () { XLSX.writeFile(workbook(), 'cartas-bsale-' + stamp() + '.xlsx'); };
-  $('btnCopy').onclick = function () { navigator.clipboard.writeText('SKU\tStock\n' + stock().con.map(function (x) { return x.SKU + '\t' + x.Stock; }).join('\n')).then(function () { toast('Copiado. Pégalo en Bsale'); }, fail); };
-  $('btnExport').onclick = backup;
-  $('btnWipe').onclick = function () {
-    $('card').innerHTML = '<h2>¿Empezar una lista nueva?</h2><p>Hazlo cuando ya cargaste estas cartas en Bsale. Se descarga un respaldo y la lista de este equipo queda vacía.</p><div class="actions"><button id="no">Volver</button><button id="yes" class="primary">Guardar respaldo y vaciar</button></div>';
-    $('sheet').classList.remove('hidden'); $('no').onclick = close;
-    $('yes').onclick = function () { backup(); run('events', 'readwrite', function (s) { return s.clear(); }).then(function () { S.events = []; render(); marks(); close(); toast('Lista nueva'); }, fail); };
+  $('btnExcel').onclick = function () { XLSX.writeFile(workbook(), 'cartas-bsale-' + stamp() + '.xlsx'); remember(true); };
+  $('box').onchange = function () { if (this.value !== '+') return useBox(this.value); paintBox(); nameBox(null, function (id) { useBox(id); toast('Caja actual: ' + boxName(id)); }); };
+  $('btnBox').onclick = function () { nameBox(null, function (id) { openBox = id; renderBoxes(); }); };
+  $('btnBoxes').onclick = function () { XLSX.writeFile(boxSheet(XLSX.utils.book_new()), 'cajas-' + stamp() + '.xlsx'); };
+  $('bq').oninput = renderBoxes;
+  $('btnMove').onclick = function () { moveMany(pickedCards()); };
+  $('boxCards').onchange = function (e) { var i = e.target.dataset.pick; if (i) { inBox[+i].ids.forEach(function (k) { if (e.target.checked) picked[k] = 1; else delete picked[k]; }); paintPicked(); } };
+  $('boxList').onclick = function (e) { var b = e.target.closest('[data-box]'); if (b) { openBox = b.dataset.box; picked = {}; renderBoxes(); scrollTo(0, 0); } };
+  $('boxCards').onclick = function (e) { var i = e.target.dataset.mv; if (i) moveSheet(inBox[+i]); };
+  $('boxHead').onclick = function (e) {
+    var a = e.target.dataset.a, b = boxes.filter(function (x) { return x.id === openBox; })[0];
+    if (a === 'back') { openBox = null; picked = {}; $('bq').value = ''; renderBoxes(); }
+    if (a === 'use') { useBox(b.id); tab('find'); toast('Caja actual: ' + b.nombre); }
+    if (a === 'name') nameBox(b, function () { toast('Nombre guardado'); });
+    if (a === 'all') moveMany(tot.live.filter(function (x) { return x.caja === openBox; }));
+    if (a === 'done') { if (!b.terminada && S.cfg.caja === b.id) useBox(''); add([define(b, { terminada: !b.terminada })]).then(function () { toast(b.terminada ? 'Caja abierta' : 'Caja terminada'); }, fail); }
+    if (a === 'del') add([define(b, { borrada: true })]).then(function () { openBox = null; renderBoxes(); toast('Caja eliminada'); }, fail);
   };
+  $('outs').onclick = $('loads').onclick = function (e) { var id = e.target.dataset.undo; if (id) add(undo([id])).then(function () { toast('Deshecho'); }, fail); };
+  $('btnCopy').onclick = function () { navigator.clipboard.writeText('SKU\tStock\n' + stock().con.map(function (x) { return x.SKU + '\t' + x.Stock; }).join('\n')).then(function () { remember(false); toast('Copiado. Pégalo en Bsale'); }, fail); };
+  $('btnExport').onclick = backup;
+  $('btnWipe').onclick = markLoaded;
   $('btnLink').onclick = function () { var b = this; b.disabled = true; relink().catch(fail).then(function () { b.disabled = false; }); };
   $('btnClear').onclick = function () {
     var n = C.totals(S.events).live.reduce(function (a, e) { return a + e.cantidad; }, 0);
     function opt(id, on, t) { return '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + t + '</label>'; }
-    $('card').innerHTML = '<h2>Limpiar datos de este equipo</h2><p>No cambia nada en Bsale ni en otros equipos.</p>' + opt('xList', true, 'Lista de cartas (' + fmt(n) + (n === 1 ? ' carta)' : ' cartas)')) + opt('xItems', true, 'Fichas de Bsale (' + fmt(S.items.length) + ')') + opt('xCfg', false, 'Ajustes: dólar, montos, juego e idioma') +
+    $('card').innerHTML = '<h2>Limpiar datos de este equipo</h2><p>No cambia nada en Bsale ni en otros equipos.</p>' + opt('xList', true, 'Lista de cartas y cajas (' + fmt(n) + (n === 1 ? ' carta)' : ' cartas)')) + opt('xItems', true, 'Fichas de Bsale (' + fmt(S.items.length) + ')') + opt('xCfg', false, 'Ajustes: dólar, montos, juego, idioma y caja actual') +
       (n ? '<p class="muted">Si borras la lista, antes se descarga un respaldo que puedes volver a importar.</p>' : '') + '<div class="actions"><button id="no">Volver</button><button id="yes" class="danger">Limpiar</button></div>';
     $('sheet').classList.remove('hidden'); $('no').onclick = close;
     $('yes').onclick = async function () {
       var l = $('xList').checked, t = $('xItems').checked, a = $('xCfg').checked; if (!l && !t && !a) return toast('Marca qué quieres limpiar');
       this.disabled = true;
       try {
-        if (l) { if (S.events.length) backup(); await run('events', 'readwrite', function (s) { return s.clear(); }); S.events = []; }
+        if (l) { if (S.events.length) backup(); await run('events', 'readwrite', function (s) { return s.clear(); }); S.events = []; S.cfg.caja = ''; S.cfg.excel = null; await put('cfg', S.cfg); }
         if (t) { await put('items', []); setTemplate([]); }
         if (a) { S.cfg = Object.assign({}, BASE); await put('cfg', S.cfg); settings(); chips(); catalogs(); }
         render(); find(true); close(); toast('Datos limpios');

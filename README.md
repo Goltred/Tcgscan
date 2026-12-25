@@ -24,9 +24,14 @@ App web instalable (PWA) para inventariar cartas sueltas. Escribes el nombre de 
 1. Productos → Stock → Importar → "Copiar desde Excel". Pega la hoja **Stock** completa, con títulos.
 2. Elige la sucursal y **Recepcionar** (suma). Prueba primero con una carta.
 3. Las cartas sin ficha van en **Fichas nuevas**, con las columnas de la planilla de productos de Bsale. Completa precio e impuesto, créalas y después carga **Stock fichas nuevas**. Nunca marques la opción de eliminar productos existentes.
-4. Toca "Empezar lista nueva" para no cargar dos veces lo mismo.
+4. Toca "Ya lo cargué en Bsale" para no cargar dos veces lo mismo.
 
 La app no se conecta con Bsale. Las imágenes necesitan internet; lo demás funciona sin conexión después de abrir cada juego una vez.
+
+## Cajas
+- "Caja actual", sobre el buscador, define dónde queda lo que vas agregando.
+- En la pestaña Cajas ves el contenido de cada una, buscas en todas, mueves cartas, cambias nombres y marcas las terminadas.
+- "Sacar" descuenta de la caja lo que se vendió. La app no se entera de las ventas de Bsale.
 
 ## Fichas nuevas y limpieza
 - Al cargar otra vez la plantilla, la app busca la ficha de las cartas de la lista que no tenían. Asigna las que calzan con seguridad y pregunta por las que tienen varias posibles.
