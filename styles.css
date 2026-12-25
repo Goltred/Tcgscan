@@ -98,3 +98,5 @@ button:disabled { opacity:.55; cursor:default; }
 #card .danger { margin-top:0; }
 details { margin:12px 0; } summary { cursor:pointer; padding:8px 0; color:var(--acc); } ol { padding-left:20px; margin:4px 0; } ol li { margin:6px 0; }
 .sums { margin-bottom:12px; }
+.link li { align-items:flex-start; } .link select { margin-top:6px; width:100%; min-width:0; } .link .t { min-width:0; } .actions.one { grid-template-columns:1fr; display:grid; }
+#card .check { margin:6px 0; }

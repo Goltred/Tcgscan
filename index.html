@@ -40,6 +40,7 @@
     <div class="box">
       <h2>Pasar a Bsale</h2>
       <div id="bsaleInfo"></div>
+      <button id="btnLink" class="wide hidden">Buscar fichas que faltan</button>
       <button id="btnExcel" class="primary wide">Descargar Excel</button>
       <button id="btnCopy" class="wide">Copiar SKU y stock</button>
       <details><summary>Cómo cargarlo en Bsale</summary>
@@ -60,7 +61,7 @@
   <section id="tab-setup" class="hidden">
     <div class="box">
       <h2>1. Fichas de Bsale</h2>
-      <p>Carga la plantilla de <b>Toma de inventario</b> de Bsale. Solo se lee para conocer tus cartas y queda guardada en este equipo. Vuelve a cargarla cuando crees fichas nuevas.</p>
+      <p>Carga la plantilla de <b>Toma de inventario</b> de Bsale. Solo se lee para conocer tus cartas y queda guardada en este equipo. Vuelve a cargarla cuando crees fichas nuevas: las cartas de tu lista que no tenían ficha se buscan solas.</p>
       <label class="file btn">Cargar plantilla<input type="file" id="fTemplate" accept=".xls,.xlsx,.csv,.html"></label>
       <p id="tplInfo" class="muted"></p>
     </div>
@@ -76,6 +77,11 @@
       <h2>3. Respaldo y varios equipos</h2>
       <p>Exporta en cada equipo e importa en el que arma el Excel. Importar dos veces el mismo archivo no duplica cartas.</p>
       <div class="row"><button id="btnExport">Exportar</button><label class="file btn">Importar<input type="file" id="fImport" accept=".json,application/json" multiple></label></div>
+    </div>
+    <div class="box">
+      <h2>4. Limpiar datos</h2>
+      <p>Borra de este equipo la lista de cartas, las fichas de Bsale o los ajustes. Tú eliges cuáles.</p>
+      <button id="btnClear" class="danger wide">Limpiar datos locales</button>
     </div>
     <p id="version" class="muted"></p>
   </section>

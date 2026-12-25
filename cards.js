@@ -136,16 +136,19 @@
     (entries || []).forEach(function (e) { if (!by[e[4]]) out.push(by[e[4]] = { id: e[4], nombre: e[0], set: e[1], rareza: e[2], sigla: rarity(e[5], e[2]), precios: e[3] || {}, tipos: Object.keys(e[3] || {}) }); });
     return out;
   }
-  /* Ordena las fichas de Bsale según cuánto calzan con la versión elegida. auto = índice de la ficha, solo si una calza claramente. */
+  /* Ordena las fichas de Bsale según cuánto calzan con la versión elegida. auto = índice de la ficha, solo si una calza claramente.
+     idioma = hay alguna ficha posible en ese idioma. Dos cartas distintas de Pokémon pueden compartir número (115/189), así que una ficha en inglés debe compartir alguna palabra del nombre. */
   function suggest(entries, cand, id, tipo, idioma) {
+    var mine = entries.filter(function (e) { return e[4] === id; })[0], ws = mine ? words(baseName(mine[0])) : [];
+    function same(n) { var f = words(n); return !ws.length || langOf(n) !== 'Inglés' || ws.some(function (w) { return f.indexOf(w) >= 0; }); }
     var r = cand.map(function (x, i) {
       var l = langOf(x.it.nombre), lang = !idioma || l === idioma ? 0 : l ? 2 : 1;
       var o = priceOptions(entries, x.it.nombre), me = o.filter(function (p) { return p.id === id && p.tipo === (tipo || ''); })[0] || o.filter(function (p) { return p.id === id; })[0];
-      return { i: i, gap: me ? o[0].score - me.score : 99, score: me ? me.score : -99, aviso: x.aviso, lang: lang };
+      return { i: i, gap: me ? o[0].score - me.score : 99, score: me ? me.score : -99, aviso: x.aviso, lang: lang, same: same(x.it.nombre) };
     });
     r.sort(function (a, b) { return !!a.aviso - !!b.aviso || (a.lang > 1) - (b.lang > 1) || a.gap - b.gap || b.score - a.score || a.lang - b.lang || a.i - b.i; });
-    var a = r[0], b = r[1], ok = a && !a.aviso && a.lang < 2 && a.gap === 0 && !(b && !b.aviso && b.gap === 0 && b.score === a.score && b.lang === a.lang);
-    return { order: r.map(function (x) { return x.i; }), auto: ok ? a.i : -1, idioma: r.some(function (x) { return x.lang < 2; }) };
+    var a = r[0], b = r[1], ok = a && a.same && !a.aviso && a.lang < 2 && a.gap === 0 && !(b && !b.aviso && b.gap === 0 && b.score === a.score && b.lang === a.lang);
+    return { order: r.map(function (x) { return x.i; }), auto: ok ? a.i : -1, idioma: r.some(function (x) { return x.lang < 2 && x.same; }) };
   }
   function potential(clp, cfg) {
     if (clp == null) return 'Revisar';
@@ -262,16 +265,19 @@
 
   /* Suma los registros vigentes por ficha (o por código, si no tiene ficha). */
   function totals(events) {
-    var dead = {}, by = {}, order = [];
-    events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; });
+    var dead = {}, by = {}, order = [], live = [], fic = {};
+    // { anula: id } quita un registro; { ficha: id, sku, nombre } le cambia la ficha de Bsale (vale la más reciente).
+    events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; else if (e.ficha && !(fic[e.ficha] && fic[e.ficha].ts > e.ts)) fic[e.ficha] = e; });
     events.forEach(function (e) {
-      if (e.anula || dead[e.id]) return;
+      if (e.anula || e.ficha || dead[e.id]) return;
+      var f = fic[e.id]; if (f) e = Object.assign({}, e, { sku: f.sku, nombre: f.nombre, nota: f.nota, descartadas: f.descartadas });
+      live.push(e);
       var k = e.sku ? ['S' + e.sku, e.idTcg || '', e.tipoPrecio || '', e.nota || ''].join('|') : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || '', e.idioma || ''].join('|');
       if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0, ids: [] }); order.push(k); }
       by[k].cantidad += e.cantidad; by[k].ids.push(e.id);
       ['usd', 'rareza', 'tipoPrecio', 'edicion'].forEach(function (f) { if (e[f] != null && e[f] !== '') by[k][f] = e[f]; });
     });
-    return { list: order.map(function (k) { return by[k]; }), dead: dead };
+    return { list: order.map(function (k) { return by[k]; }), live: live };
   }
 
   var api = { GAMES: GAMES, LANG: LANG, fold: fold, norm: norm, parseName: parseName, buildIndex: buildIndex, buildRows: buildRows, search: search, langOf: langOf, printed: printed, nueva: nueva, match: match, candidates: candidates, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };

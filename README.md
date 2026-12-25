@@ -28,6 +28,10 @@ App web instalable (PWA) para inventariar cartas sueltas. Escribes el nombre de 
 
 La app no se conecta con Bsale. Las imágenes necesitan internet; lo demás funciona sin conexión después de abrir cada juego una vez.
 
+## Fichas nuevas y limpieza
+- Al cargar otra vez la plantilla, la app busca la ficha de las cartas de la lista que no tenían. Asigna las que calzan con seguridad y pregunta por las que tienen varias posibles.
+- Ajustes → Limpiar datos locales borra la lista, las fichas o los ajustes de ese equipo. Antes de borrar la lista descarga un respaldo.
+
 ## Archivos
 - `cards.js`: códigos de cada juego, buscador, cruce con Bsale y precios. `app.js`: pantallas y Excel.
 - `datos/`: nombre, edición, rareza, imagen y precio de TCGplayer de las cartas de cada juego. Se rehace con `herramientas/armar_precios.js` y luego `herramientas/armar_catalogo.js`; al subirlo, los celulares toman los precios nuevos solos.
