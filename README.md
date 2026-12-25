@@ -1,13 +1,13 @@
-# Escáner de cartas
+# Inventario de cartas
 
-App web instalable (PWA) para inventariar cartas sueltas con la cámara del celular. Lee el código impreso, busca la ficha de Bsale con ese código, muestra rareza y precio de referencia, y arma un Excel con las cantidades. La lectura se hace en el teléfono: las fotos no se envían a ninguna parte.
+App web instalable (PWA) para inventariar cartas sueltas. Escribes el nombre de la carta, eliges la versión por su imagen, ingresas la cantidad y al final descargas un Excel para cargar el stock en Bsale.
 
 **Este repositorio es público: solo lleva código y el catálogo público de cartas.** No subas la plantilla de Bsale ni los respaldos (el `.gitignore` bloquea .xls, .xlsx, .csv y .json, salvo `datos/`).
 
 ## Publicar
 1. El código va en la raíz de la rama principal de este repositorio.
 2. Settings → Pages → "Deploy from a branch" → esa rama / `(root)` → Save. Cada cambio en la rama se publica solo.
-3. Abre `https://goltred.github.io/Tcgscan/` en el celular. La cámara solo funciona con https.
+3. Abre `https://goltred.github.io/Tcgscan/` en el celular.
 4. Android: menú ⋮ → Instalar app. iPhone: Compartir → Agregar a inicio, y úsala desde el ícono.
 
 ## Preparar cada celular
@@ -15,16 +15,22 @@ App web instalable (PWA) para inventariar cartas sueltas con la cámara del celu
 2. Revisa el valor del dólar y los montos de "por unidad" y "en lote".
 
 ## Usar
-1. Elige el juego. "Todos" también funciona, pero es más lento y se equivoca más.
-2. Pon la carta completa dentro del marco, con buena luz y sin reflejos, y toca "Tomar foto". Se usa una sola foto para todos los intentos: apenas vibra, ya puedes mover el celular. Si no la lee, usa "Acercar al código".
-3. Tu foto aparece junto a las imágenes de cada versión, con la más parecida primero. Toca la que sea igual a tu carta; toca la imagen grande para ampliarla.
-4. Elige la terminación (Normal, Foil, Reverse…) mirando el brillo: por la imagen no se distingue. Revisa la ficha de Bsale propuesta y la cantidad, y toca Agregar.
-5. Lista → Descargar Excel. Trae las cartas con ficha, las fichas por crear y el registro.
+1. Escribe el nombre o el código. Puedes elegir un juego y filtrar por rareza, edición o "Solo con ficha en Bsale".
+2. Toca la imagen igual a tu carta. Toca la imagen grande para ampliarla.
+3. Elige la terminación (Normal, Foil, Reverse…) y el idioma, revisa la ficha de Bsale, ingresa la cantidad y toca Agregar.
+4. En Lista puedes corregir cantidades y descargar el Excel.
 
-La app no modifica Bsale. Las imágenes necesitan internet (se bajan de TCGplayer; tu foto no sale del teléfono); lo demás funciona sin conexión después de escanear la primera carta.
+## Pasar a Bsale
+1. Productos → Stock → Importar → "Copiar desde Excel". Pega la hoja **Stock** completa, con títulos.
+2. Elige la sucursal y **Recepcionar** (suma). Prueba primero con una carta.
+3. Las cartas sin ficha van en **Fichas nuevas**, con las columnas de la planilla de productos de Bsale. Completa precio e impuesto, créalas y después carga **Stock fichas nuevas**. Nunca marques la opción de eliminar productos existentes.
+4. Toca "Empezar lista nueva" para no cargar dos veces lo mismo.
+
+La app no se conecta con Bsale. Las imágenes necesitan internet; lo demás funciona sin conexión después de abrir cada juego una vez.
 
 ## Archivos
-- `cards.js`: códigos de cada juego, cruce con Bsale y precios. `reader.js`: recorte y lectura. `match.js`: parecido entre la foto y las imágenes. `app.js`: pantallas.
-- `datos/`: nombre, edición, rareza, imagen y precio de TCGplayer de las cartas de cada juego. Se rehace con `herramientas/armar_catalogo.js`; al subirlo, los celulares toman los precios nuevos solos.
-- `vendor/`: SheetJS 0.18.5 y Tesseract.js 7.0.0 (Apache-2.0).
+- `cards.js`: códigos de cada juego, buscador, cruce con Bsale y precios. `app.js`: pantallas y Excel.
+- `datos/`: nombre, edición, rareza, imagen y precio de TCGplayer de las cartas de cada juego. Se rehace con `herramientas/armar_precios.js` y luego `herramientas/armar_catalogo.js`; al subirlo, los celulares toman los precios nuevos solos.
+- `vendor/`: SheetJS 0.18.5 (Apache-2.0).
 - Al cambiar el código, cambia `CACHE` en `sw.js` para que los celulares bajen la versión nueva.
+- La versión anterior, con cámara, está en el commit c175331.

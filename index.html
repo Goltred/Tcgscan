@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0f0b">
-<title>Escáner de cartas · Guild Dreams</title>
+<title>Inventario de cartas · Guild Dreams</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,57 +12,55 @@
 </head>
 <body>
 <header>
-  <span class="brand">Escáner de cartas</span>
+  <span class="brand">Inventario de cartas</span>
   <span id="status" class="muted"></span>
 </header>
 <nav>
-  <button data-tab="scan" class="on">Escanear</button>
+  <button data-tab="find" class="on">Buscar</button>
   <button data-tab="list">Lista</button>
   <button data-tab="setup">Ajustes</button>
 </nav>
 <main>
-  <section id="tab-scan">
-    <div id="needTemplate" class="warn hidden">Antes de empezar, carga la plantilla de Bsale en <b>Ajustes</b>.</div>
+  <section id="tab-find">
+    <div id="needTemplate" class="warn hidden">Carga la plantilla de Bsale en <b>Ajustes</b> para reconocer las cartas que ya tienen ficha.</div>
     <div id="games" class="chips" role="group" aria-label="Juego"></div>
-    <div id="stage" class="stage">
-      <video id="video" playsinline muted></video>
-      <div id="frame" class="frame"><i></i></div>
-      <div id="scan" class="scan hidden" role="status">
-        <b id="scanTitle"></b><span id="scanStep"></span>
-        <div id="scanBar" class="bar"><i></i></div>
-        <div id="scanAct" class="row hidden"><button id="scanWrite" class="grow">Escribir código</button></div>
-      </div>
-      <div id="idle" class="idle">
-        <button id="btnStart" class="primary big">Abrir cámara</button>
-        <label class="file">o usar una foto<input type="file" id="photo" accept="image/*"></label>
-      </div>
-    </div>
-    <button id="btnShot" class="primary big shot hidden">Tomar foto</button>
-    <div id="camBar" class="row hidden">
-      <button id="btnMode" class="grow"></button>
-      <button id="btnTorch" class="hidden">Luz</button>
-      <button id="btnStop">Cerrar</button>
+    <div class="search"><input id="q" type="search" placeholder="Nombre o código de la carta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Nombre o código de la carta"></div>
+    <div id="filters" class="filters hidden">
+      <select id="fRare" aria-label="Rareza"></select>
+      <select id="fSet" aria-label="Edición"></select>
+      <label class="check"><input type="checkbox" id="fBsale"> Solo con ficha en Bsale</label>
     </div>
     <p id="msg" class="msg" role="status"></p>
-    <form id="manual" class="row" autocomplete="off">
-      <input id="q" type="search" placeholder="Escribe el código o el nombre" autocapitalize="off" spellcheck="false" aria-label="Código o nombre">
-      <button>Buscar</button>
-    </form>
-    <h2>Últimas cartas</h2>
-    <ul id="recent" class="items"></ul>
+    <div id="results" class="grid"></div>
+    <button id="btnMore" class="wide hidden"></button>
+    <div id="recentBox"><h2>Últimas agregadas</h2><ul id="recent" class="items"></ul></div>
   </section>
   <section id="tab-list" class="hidden">
     <div id="sums" class="sums"></div>
-    <div class="row">
-      <select id="filter" aria-label="Filtro"><option value="">Todas</option><option>Vender por unidad</option><option>Revisar</option><option>Vender en lote</option><option value="nuevas">Sin ficha en Bsale</option></select>
-      <button id="btnExcel" class="primary">Descargar Excel</button>
+    <div class="box">
+      <h2>Pasar a Bsale</h2>
+      <div id="bsaleInfo"></div>
+      <button id="btnExcel" class="primary wide">Descargar Excel</button>
+      <button id="btnCopy" class="wide">Copiar SKU y stock</button>
+      <details><summary>Cómo cargarlo en Bsale</summary>
+        <ol>
+          <li>En Bsale, abre Productos → Stock → Importar → "Copiar desde Excel".</li>
+          <li>Copia la hoja <b>Stock</b> completa, con sus títulos, y pégala ahí.</li>
+          <li>Elige la sucursal y <b>Recepcionar</b>, que suma lo ingresado. "Actualizar Stock" es para corregir existencias.</li>
+          <li>Prueba primero con una sola carta y revisa su stock.</li>
+          <li>Cuando esté todo cargado, vuelve aquí y toca "Empezar lista nueva", para no ingresarlo dos veces.</li>
+        </ol>
+        <p>Las cartas sin ficha van en la hoja <b>Fichas nuevas</b>: complétala con precio e impuesto, créalas en Productos → Importar y después carga la hoja <b>Stock fichas nuevas</b>.</p>
+      </details>
+      <button id="btnWipe" class="danger wide">Empezar lista nueva</button>
     </div>
+    <select id="filter" aria-label="Filtro"><option value="">Todas las cartas</option><option value="nuevas">Sin ficha en Bsale</option><option>Vender por unidad</option><option>Revisar</option><option>Vender en lote</option></select>
     <ul id="list" class="items"></ul>
   </section>
   <section id="tab-setup" class="hidden">
     <div class="box">
       <h2>1. Fichas de Bsale</h2>
-      <p>Carga la plantilla de <b>Toma de inventario</b> de Bsale. Solo se lee para conocer tus cartas y queda guardada en este equipo.</p>
+      <p>Carga la plantilla de <b>Toma de inventario</b> de Bsale. Solo se lee para conocer tus cartas y queda guardada en este equipo. Vuelve a cargarla cuando crees fichas nuevas.</p>
       <label class="file btn">Cargar plantilla<input type="file" id="fTemplate" accept=".xls,.xlsx,.csv,.html"></label>
       <p id="tplInfo" class="muted"></p>
     </div>
@@ -75,10 +73,9 @@
       <label>Vender en lote bajo, en pesos<input id="cLot" type="number" min="0" inputmode="numeric"></label>
     </div>
     <div class="box">
-      <h2>3. Respaldo y varios celulares</h2>
+      <h2>3. Respaldo y varios equipos</h2>
       <p>Exporta en cada equipo e importa en el que arma el Excel. Importar dos veces el mismo archivo no duplica cartas.</p>
       <div class="row"><button id="btnExport">Exportar</button><label class="file btn">Importar<input type="file" id="fImport" accept=".json,application/json" multiple></label></div>
-      <button id="btnWipe" class="danger">Borrar la lista de este equipo</button>
     </div>
     <p id="version" class="muted"></p>
   </section>
@@ -87,10 +84,7 @@
 <div id="zoom" class="zoom hidden" role="dialog" aria-modal="true" aria-label="Imagen ampliada"></div>
 <div id="toast" class="toast" role="status"></div>
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="vendor/tesseract/tesseract.min.js"></script>
 <script src="cards.js"></script>
-<script src="reader.js"></script>
-<script src="match.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* Códigos de cartas: reconocerlos en un texto leído y cruzarlos con las fichas de Bsale. Sin DOM (navegador y Node). */
+/* Códigos de cartas: sacarlos de los nombres, buscar cartas por nombre y cruzarlas con las fichas de Bsale. Sin DOM (navegador y Node). */
 (function (root) {
   'use strict';
   var GAMES = { digimon: 'Digimon', onepiece: 'One Piece', yugioh: 'Yu-Gi-Oh!', magic: 'Magic', pokemon: 'Pokémon', dragonball: 'Dragon Ball', gundam: 'Gundam', riftbound: 'Riftbound', otro: 'Otro' };
@@ -55,109 +55,6 @@
     return { by: by, sets: sets, count: n, items: items };
   }
 
-  // Letras y números que el lector suele confundir.
-  function toDigits(s) { return s.replace(/[OQDU]/g, '0').replace(/[IL|!]/g, '1').replace(/Z/g, '2').replace(/A/g, '4').replace(/S/g, '5').replace(/G/g, '6').replace(/T/g, '7').replace(/B/g, '8'); }
-  function toLetters(s) { return s.replace(/0/g, 'O').replace(/1/g, 'I').replace(/2/g, 'Z').replace(/5/g, 'S').replace(/6/g, 'G').replace(/8/g, 'B'); }
-
-  /* Busca códigos en un texto leído. Devuelve [{key, code, game, sure}]; sure=false si hubo que corregir letras o números.
-     known(key) dice si la clave existe (Bsale o precios); knownSet('M:MOM') si existe la edición.  game limita la búsqueda ('' = todos). */
-  function parseText(text, opts) {
-    opts = opts || {};
-    var game = opts.game || '', known = opts.known || function () { return false; }, knownSet = opts.knownSet || function () { return false; };
-    var t = String(text || '').toUpperCase().replace(/[—–_~]/g, '-').replace(/[•·*«»“”"]/g, ' ');
-    var out = [], seen = {}, m, re;
-    function want(g) { return !game || game === g; }
-    function add(key, code, g, sure) { if (seen[key]) { if (sure) seen[key].sure = true; return; } out.push(seen[key] = { key: key, code: code, game: g, sure: sure, known: known(key) }); }
-
-    var wantB = !game || ['digimon', 'onepiece', 'dragonball', 'gundam'].indexOf(game) >= 0;
-    if (wantB) {
-      re = /(^|[^A-Z0-9])([A-Z0-9]{2,5}|P)\s?-\s?([0-9OQDUILZASGTB]{3}|[0-9OQDUILZASGTB]{2}(?![0-9]))/g;
-      while ((m = re.exec(t))) {
-        re.lastIndex = m.index + 1;
-        var raw = m[2], no = toDigits(m[3]), best = null;
-        if (raw === 'P') best = { p: 'P', s: '' };
-        else for (var L = 2; L <= 3 && !best; L++) {
-          var p = toLetters(raw.slice(0, L)).replace(/^0P/, 'OP').replace(/^8T/, 'BT'), s = toDigits(raw.slice(L));
-          if (new RegExp('^(' + BANDAI + ')$').test(p) && (s ? /^\d{1,2}$/.test(s) : p === 'LM' || p === 'FP')) best = { p: p, s: s };
-        }
-        if (!best) continue;
-        // Solo los mazos de inicio de Digimon (ST1-01) usan dos dígitos.
-        if (no.length < 3 && !(best.p === 'ST' && (!game || game === 'digimon'))) continue;
-        if (!+no) continue;
-        var g = bandaiGame(best.p, best.s, no);
-        if (best.p === 'ST' && game === 'gundam') g = game; // Gundam también numera ST01-001
-        if (game && g && g !== game) continue;
-        var code = best.p + best.s + '-' + no;
-        add(bandai(best.p, best.s, no), code, g || game, code === raw + '-' + m[3]);
-      }
-    }
-    if (want('gundam')) {
-      // La letra de Gundam es muy cuadrada: "GD02" suele leerse "6002".
-      re = /[GS568][D0O]([0O][0-9OISB]|[1I][0-9OISB])\s?-\s?([0-9OILSB]{3})/g;
-      while ((m = re.exec(t))) { var gk = bandai('GD', toDigits(m[1]), toDigits(m[2])); if (known(gk)) add(gk, 'GD' + toDigits(m[1]) + '-' + toDigits(m[2]), 'gundam', false); }
-    }
-    if (want('yugioh')) {
-      t = t.replace(/([A-Z0-9]{3,5})\s?-?\s?[EF]N([0-9OQDUILZASGTB]{3})(?![0-9A-Z])/g, '$1-EN$2');
-      re = /(?:^|[^A-Z0-9])([A-Z0-9]{3,5})\s?-\s?([A-Z]{0,2})([0-9OQDUILZASGTB]{3})(?![0-9])/g;
-      while ((m = re.exec(t))) {
-        re.lastIndex = m.index + 1;
-        var lang = m[2], num = m[3];
-        if (lang && !new RegExp('^(' + LANGS + ')$').test(lang)) continue;
-        var set = m[1], d = toDigits(num), alts = [set, set.replace(/0/g, 'O'), set.replace(/O/g, '0'), toLetters(set), toLetters(set.slice(0, -1)) + toDigits(set.slice(-1)), set.replace(/I/g, 'T'), set.replace(/T/g, 'I')];
-        var hit = alts.filter(function (a) { return knownSet('Y:' + a); })[0];
-        if (!hit && (!lang || !/^[A-Z]/.test(set))) continue;
-        hit = hit || set;
-        add('Y:' + hit + '-' + d, hit + '-' + lang + d, 'yugioh', hit === set && d === num);
-      }
-    }
-    if (want('pokemon')) {
-      re = /(^|[^0-9A-Z\/])((?:TG|GG|SV|RC)?[0-9OILSB]{1,3})\s?\/\s?((?:TG|GG|SV|RC)?[0-9OILSB]{2,3})(?![0-9])/g;
-      while ((m = re.exec(t))) {
-        re.lastIndex = m.index + 1;
-        var fix = function (x) { var q = /^(TG|GG|SV|RC)?(.*)$/.exec(x); return (q[1] || '') + toDigits(q[2]); };
-        var a = fix(m[2]), b = fix(m[3]);
-        if (/^0*$/.test(a.replace(/\D/g, '')) || /^0+$/.test(b)) continue;
-        add(pkKey(a, b), a + '/' + b, 'pokemon', a === m[2] && b === m[3] && m[2].length === 3);
-      }
-      // La barra inclinada suele leerse como 7, 1 o I; solo vale si el código existe.
-      re = /(?=([0-9OILSB]{3})[0-9IL|]?[\/7IL1|]?([0-9OILSB]{3}))/g;
-      while ((m = re.exec(t))) { re.lastIndex++; var pa = toDigits(m[1]), pb = toDigits(m[2]), pk = pkKey(pa, pb); if (+pa && +pb && known(pk)) add(pk, pa + '/' + pb, 'pokemon', false); }
-      re = /(TG|GG|T6|7G|1G|IG)([0-9OILSB]{2})[^A-Z0-9]?(?:[\/7I1]?)(?:TG|GG|T6|7G|1G|IG)([0-9OILSB]{2})/g;
-      while ((m = re.exec(t))) { var tp = m[1] === 'GG' ? 'GG' : 'TG', tk = pkKey(tp + toDigits(m[2]), tp + toDigits(m[3])); if (known(tk)) add(tk, tp + toDigits(m[2]) + '/' + tp + toDigits(m[3]), 'pokemon', false); }
-      re = /\b(SWSH|SVP|SM|XY|BW)\s?(?:EN|ES|SP)?\s?([0-9OILSB]{2,3})\b/g;
-      while ((m = re.exec(t))) add('K:' + m[1] + int(toDigits(m[2])), m[1] + toDigits(m[2]), 'pokemon', /^\d{3}$/.test(m[2]));
-    }
-    if (want('magic')) {
-      // Impreso: "087/275 R" o "R 0087" y debajo "STX • EN".
-      var sets = [], nums = [];
-      re = /\b([A-Z0-9]{3,4})\b/g;
-      while ((m = re.exec(t))) {
-        [m[1], toLetters(m[1]), m[1].replace(/O/g, '0'), m[1].slice(0, 1) + toDigits(m[1].slice(1)), toLetters(m[1].slice(0, 2)) + toDigits(m[1].slice(2))].some(function (x) {
-          if (/[A-Z]/.test(x) && knownSet('M:' + x)) { if (sets.indexOf(x) < 0) sets.push(x); return true; }
-          return false;
-        });
-      }
-      var lm = /\b([A-Z0-9]{3,4})\s*[^A-Z0-9\n]{0,3}\s*(EN|SP|ES|JP|JA|PT|FR|DE|IT)\b/.exec(t);
-      if (lm && /[A-Z]/.test(lm[1]) && !sets.length) sets.push(lm[1]);
-      re = /(^|[^0-9A-Z\/])([0-9OILSB]{3,4})(?:\s?\/\s?[0-9OILSB]{3})?(?![0-9A-Z])/g;
-      while ((m = re.exec(t))) { re.lastIndex = m.index + 1; if (/\d/.test(m[2]) && !/^(19|20)\d\d$/.test(m[2])) nums.push({ n: toDigits(m[2]), sure: /^\d+$/.test(m[2]) }); }
-      sets.forEach(function (s) { nums.forEach(function (n) { if (+n.n) add('M:' + s + '-' + int(n.n), s + ' ' + n.n, 'magic', n.sure && knownSet('M:' + s)); }); });
-    }
-    out.forEach(function (c) { c.score = (c.known ? 4 : 0) + (c.sure ? 2 : 0); });
-    return out.sort(function (x, y) { return y.score - x.score; });
-  }
-
-  /* Códigos que se diferencian del leído en un solo dígito del número: [{key, code, game}]. */
-  function near(c) {
-    var at = c.key.indexOf('K:') === 0 ? /^(\D*)(\d+)(.*)$/ : /^(.*?)(\d+)()$/, a = at.exec(c.key.slice(2)), b = at.exec(c.code), out = [];
-    if (!a || !b) return out;
-    for (var i = 0; i < b[2].length; i++) for (var d = 0; d < 10; d++) {
-      var n = b[2].slice(0, i) + d + b[2].slice(i + 1);
-      if (n !== b[2] && +n) out.push({ key: c.key.slice(0, 2) + a[1] + int(n) + a[3], code: b[1] + n + b[3], game: c.game });
-    }
-    return out;
-  }
-
   /* Fichas de Bsale para un código leído, primero las que calzan exacto (código e idioma). */
   function match(index, c) {
     var list = (index.by[c.key] || []).filter(function (it) { return !c.game || !it.game || it.game === c.game || c.key.indexOf('B:') !== 0; });
@@ -187,23 +84,13 @@
     return ok.concat(maybe.slice(0, 6), bad);
   }
 
-  function searchText(items, q, limit) {
-    var w = fold(q).split(/\s+/).filter(Boolean), out = [];
-    if (!w.length) return out;
-    for (var i = 0; i < items.length && out.length < (limit || 40); i++) {
-      var h = items[i].fold || (items[i].fold = fold(items[i].nombre + ' ' + items[i].sku));
-      if (w.every(function (x) { return h.indexOf(x) >= 0; })) out.push(items[i]);
-    }
-    return out;
-  }
-
   /* Precios: opción de precio que mejor calza con la ficha elegida (foil, arte alternativo...).
      entry = [nombre, edición, rareza, {tipo: usd}, productId] */
   function traits(s) {
     s = fold(s);
     return { foil: /foil|holo|etched|reverse/.test(s), alt: /alternat|parallel|full art|manga|extended|borderless|showcase|box topper|special/.test(s), jolly: /jolly/.test(s), textured: /textur/.test(s), manga: /manga/.test(s), etched: /etched/.test(s), reverse: /reverse/.test(s) };
   }
-  function words(t) { return fold(t).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1 && !/^(ingles|espanol|japones|foil|holo|reverse|promo|rare|art|alternate|alternative|full|the|of)$/.test(w); }); }
+  function words(t) { return fold(t).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1 && !/^(ingles|espanol|japones|portugues|foil|holo|reverse|promo|rare|art|alternate|alternative|full|the|of)$/.test(w); }); }
   function priceOptions(entries, nombre) {
     var c = parseName(nombre), txt = String(nombre || '');
     if (c) txt = txt.replace(/^\W*(?:(?:SWSH|S&V|S&M|XY|SV|SM|BW)\s+)?[A-Z0-9&]+(?:[\s\/-]+[A-Z]*\d+[a-z]?)*/, ' ');
@@ -250,18 +137,111 @@
     return out;
   }
   /* Ordena las fichas de Bsale según cuánto calzan con la versión elegida. auto = índice de la ficha, solo si una calza claramente. */
-  function suggest(entries, cand, id, tipo) {
+  function suggest(entries, cand, id, tipo, idioma) {
     var r = cand.map(function (x, i) {
+      var l = langOf(x.it.nombre), lang = !idioma || l === idioma ? 0 : l ? 2 : 1;
       var o = priceOptions(entries, x.it.nombre), me = o.filter(function (p) { return p.id === id && p.tipo === (tipo || ''); })[0] || o.filter(function (p) { return p.id === id; })[0];
-      return { i: i, gap: me ? o[0].score - me.score : 99, score: me ? me.score : -99, aviso: x.aviso };
+      return { i: i, gap: me ? o[0].score - me.score : 99, score: me ? me.score : -99, aviso: x.aviso, lang: lang };
     });
-    r.sort(function (a, b) { return !!a.aviso - !!b.aviso || a.gap - b.gap || b.score - a.score || a.i - b.i; });
-    var a = r[0], b = r[1], ok = a && !a.aviso && a.gap === 0 && !(b && !b.aviso && b.gap === 0 && b.score === a.score);
-    return { order: r.map(function (x) { return x.i; }), auto: ok ? a.i : -1 };
+    r.sort(function (a, b) { return !!a.aviso - !!b.aviso || (a.lang > 1) - (b.lang > 1) || a.gap - b.gap || b.score - a.score || a.lang - b.lang || a.i - b.i; });
+    var a = r[0], b = r[1], ok = a && !a.aviso && a.lang < 2 && a.gap === 0 && !(b && !b.aviso && b.gap === 0 && b.score === a.score && b.lang === a.lang);
+    return { order: r.map(function (x) { return x.i; }), auto: ok ? a.i : -1, idioma: r.some(function (x) { return x.lang < 2; }) };
   }
   function potential(clp, cfg) {
     if (clp == null) return 'Revisar';
     return clp >= cfg.unidad ? 'Vender por unidad' : clp < cfg.lote ? 'Vender en lote' : 'Revisar';
+  }
+
+  // ---------- Búsqueda por nombre ----------
+  // Minúsculas, sin tildes ni signos y sin ceros a la izquierda: "OP05-015" y "op5 15" quedan igual.
+  function norm(t) { return fold(t).replace(/['’`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map(function (w) { return w.replace(/^([a-z]*)0+(?=\d)/, '$1'); }).join(' '); }
+  function baseName(n) { return String(n || '').replace(/\s*[([].*$/, '').replace(/\s+-\s.*$/, ''); }
+  /* Filas buscables de un juego. pausa() deja respirar a la pantalla mientras se arma. */
+  async function buildRows(cat, pausa) {
+    var rows = [], keys = Object.keys(cat.cartas), eds = cat.ediciones.map(function (s) { return ' ' + norm(s) + ' '; });
+    for (var i = 0; i < keys.length; i++) {
+      if (pausa && i % 4000 === 3999) await pausa();
+      var k = keys[i], code = norm(k.slice(2));
+      cat.cartas[k].forEach(function (e) { rows.push({ game: cat.juego, key: k, id: e[4], e: e, set: cat.ediciones[e[1]], txt: ' ' + norm(e[0]) + ' ' + code + ' ', ed: eds[e[1]] }); });
+    }
+    return rows;
+  }
+  // Una palabra vale por su comienzo; un código o número debe ser igual ("bt1" no trae BT10).
+  function has(txt, w) { return txt.indexOf(' ' + w + (/\d$/.test(w) ? ' ' : '')) >= 0; }
+  function dist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return 9;
+    var p = [], i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+    for (i = 1; i <= a.length; i++) { var d = p[0], low = p[0] = i; for (j = 1; j <= b.length; j++) { var x = p[j]; p[j] = Math.min(p[j] + 1, p[j - 1] + 1, d + (a[i - 1] === b[j - 1] ? 0 : 1)); d = x; if (p[j] < low) low = p[j]; } if (low > max) return 9; }
+    return p[b.length];
+  }
+  function tokens(q) { return norm(q).split(' ').filter(Boolean).map(function (w) { return w.replace(/^(?:en|sp|es|fr|de|it|pt|jp)(?=\d{1,3}$)/, '').replace(/^0+(?=\d)/, ''); }); }
+  function hasFicha(index, r) { return (index.by[r.key] || []).some(function (it) { return !it.game || it.game === r.game; }); }
+  /* Busca en una lista de juegos (listas de filas). Devuelve { rows, fix }: fix es el texto corregido si hubo que adivinar. */
+  function search(lists, q, index) {
+    var ws = tokens(q), out = find(lists, ws, index), fix = '';
+    if (!out.length && ws.length) {
+      // Sin resultados: cambia cada palabra desconocida por la más parecida que exista.
+      var changed = false;
+      ws = ws.map(function (w) {
+        var max = w.length >= 7 ? 2 : w.length >= 5 ? 1 : 0, best = null, bd = max + 1, voc = {};
+        if (!max || /\d/.test(w)) return w;
+        lists.forEach(function (rows) { rows.voc = rows.voc || vocab(rows); for (var v in rows.voc) voc[v] = (voc[v] || 0) + rows.voc[v]; });
+        for (var v in voc) { if (v.indexOf(w) === 0) return w; var d = dist(w, v, max); if (d < bd || d === bd && best && voc[v] > voc[best]) { bd = d; best = v; } }
+        if (best) { changed = true; return best; } return w;
+      });
+      if (changed) { out = find(lists, ws, index); fix = out.length ? ws.join(' ') : ''; }
+    }
+    return { rows: out, fix: fix };
+  }
+  function vocab(rows) { var v = {}; rows.forEach(function (r) { r.txt.split(' ').forEach(function (w) { if (w.length > 3 && !/\d/.test(w)) v[w] = (v[w] || 0) + 1; }); }); return v; }
+  /* Cartas que pueden calzar: busca la palabra más larga en un solo texto con todas las cartas del juego, mucho más rápido que mirar una por una. */
+  function near(rows, ws, extra) {
+    if (!rows.big) {
+      var pos = 0; rows.at = new Int32Array(rows.length); rows.keys = {};
+      rows.big = rows.map(function (r, i) { var s = r.txt + r.ed + '\n'; rows.at[i] = pos; pos += s.length; (rows.keys[r.key] = rows.keys[r.key] || []).push(i); return s; }).join('');
+    }
+    var w = ' ' + ws.slice().sort(function (a, b) { return b.length - a.length; })[0], hit = {}, i = 0, p = rows.big.indexOf(w);
+    while (p >= 0) { while (i + 1 < rows.length && rows.at[i + 1] <= p) i++; hit[i] = 1; p = i + 1 < rows.length ? rows.big.indexOf(w, rows.at[i + 1]) : -1; }
+    for (var k in extra) (rows.keys[k.split('|')[0]] || []).forEach(function (n) { hit[n] = 1; });
+    return Object.keys(hit).map(function (n) { return rows[n]; });
+  }
+  function find(lists, ws, index) {
+    if (!ws.length) return [];
+    var out = [], full = ws.join(' '), extra = {};
+    // Los nombres de Bsale también sirven (por ejemplo, cartas en español).
+    index.items.forEach(function (it) { if (it.key) { it.txt = it.txt || ' ' + norm(it.nombre) + ' '; if (ws.every(function (w) { return has(it.txt, w); })) extra[it.key + '|' + it.game] = 1; } });
+    lists.forEach(function (rows) {
+      near(rows, ws, extra).forEach(function (r) {
+        var own = false, all = true;
+        for (var j = 0; j < ws.length; j++) { if (has(r.txt, ws[j])) own = true; else if (!has(r.ed, ws[j])) { all = false; break; } }
+        if (!(all && own) && !extra[r.key + '|' + r.game] && !extra[r.key + '|']) return;
+        r.b = r.b || norm(baseName(r.e[0])); r.rank = !(all && own) ? 2 : r.b === full ? 0 : 1; out.push(r);
+      });
+    });
+    // Primero el nombre exacto; después, los nombres con más cartas ("luffy" trae antes a Monkey.D.Luffy).
+    var n = {}; out.forEach(function (r) { r.fic = hasFicha(index, r); n[r.b] = (n[r.b] || 0) + 1; });
+    return out.sort(function (a, b) { return a.rank - b.rank || n[b.b] - n[a.b] || (a.b < b.b ? -1 : a.b > b.b ? 1 : 0) || b.fic - a.fic || b.id - a.id; });
+  }
+
+  // ---------- Fichas nuevas e idioma ----------
+  var LANG = ['Inglés', 'Español', 'Japonés', 'Portugués'];
+  function langOf(name) { var m = /(ingl|espa|japon|portug)[a-zéñ]*\s*$/i.exec(String(name || '')); return m ? LANG[['ingl', 'espa', 'japon', 'portug'].indexOf(m[1].toLowerCase())] : ''; }
+  /* Código como se escribe en Bsale. num = número impreso según TCGplayer. */
+  function printed(game, key, num) {
+    var k = key.slice(2);
+    if (game === 'magic' || game === 'riftbound') return k.replace(/-[^-]*$/, '') + (game === 'magic' ? ' ' : '-') + (num || k.split('-').pop());
+    return String(num || k).split(' ')[0]; // Digimon trae la rareza pegada: "BT7-107 U"
+  }
+  // Tipo de producto que ya usa la tienda en Bsale para cada juego.
+  var TIPO = { digimon: 'Digimon Card Game', onepiece: 'One Piece Card Game', yugioh: 'Yu-Gi-Oh', magic: 'Magic The Gathering', pokemon: 'Pokémon', dragonball: 'Dragon Ball Super Card Game: Fusion World', gundam: 'Gundam Card Game', riftbound: 'Riftbound' };
+  var LETRA = { 'Normal': 'N', 'Foil': 'F', 'Holofoil': 'H', 'Reverse Holofoil': 'R', '1st Edition': '1', '1st Edition Holofoil': '2', 'Unlimited': 'U', 'Unlimited Holofoil': 'V', 'Limited': 'L' };
+  /* Datos para crear en Bsale una carta sin ficha. El SKU (máx. 13) sale siempre igual para la misma carta, terminación e idioma. */
+  function nueva(e) {
+    var n = String(e.version || e.nombre || '').replace(/\s*\((?:[A-Z0-9]+-)?\d+\)/g, ''), idioma = e.idioma || 'Inglés', num = String(e.code || '').split(' ').pop();
+    n = n.split(' - ').filter(function (x) { var y = x.trim().split(' ')[0]; return norm(y) !== norm(e.code) && norm(y) !== norm(num); }).join(' - ');
+    var rest = /( - (?:\S*\d\S*))( \(.*)$/.exec(e.version || ''); if (rest && n.indexOf(rest[2].trim()) < 0) n += rest[2];
+    var fin = e.unico || !e.tipoPrecio || e.tipoPrecio === 'Normal' ? '' : ' (' + e.tipoPrecio + ')';
+    return { sku: e.idTcg ? 'TCG' + e.idTcg + (LETRA[e.tipoPrecio] || 'X') + idioma[0] : '', nombre: (e.code + ' ' + n.trim() + fin).trim(), variante: idioma, tipo: TIPO[e.game] || '' };
   }
 
   /* Lee la plantilla de Toma de inventario de Bsale (columnas SKU y Variante) o la planilla de Stock actual. */
@@ -286,14 +266,14 @@
     events.forEach(function (e) { if (e.anula) dead[e.anula] = 1; });
     events.forEach(function (e) {
       if (e.anula || dead[e.id]) return;
-      var k = e.sku ? 'S' + e.sku : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || ''].join('|');
-      if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0 }); order.push(k); }
-      by[k].cantidad += e.cantidad;
+      var k = e.sku ? ['S' + e.sku, e.idTcg || '', e.tipoPrecio || '', e.nota || ''].join('|') : 'N' + [e.code, e.nombre || '', e.nota || '', e.edicion || '', e.tipoPrecio || '', e.idioma || ''].join('|');
+      if (!by[k]) { by[k] = Object.assign({}, e, { cantidad: 0, ids: [] }); order.push(k); }
+      by[k].cantidad += e.cantidad; by[k].ids.push(e.id);
       ['usd', 'rareza', 'tipoPrecio', 'edicion'].forEach(function (f) { if (e[f] != null && e[f] !== '') by[k][f] = e[f]; });
     });
     return { list: order.map(function (k) { return by[k]; }), dead: dead };
   }
 
-  var api = { GAMES: GAMES, fold: fold, parseName: parseName, buildIndex: buildIndex, parseText: parseText, match: match, near: near, candidates: candidates, searchText: searchText, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
+  var api = { GAMES: GAMES, LANG: LANG, fold: fold, norm: norm, parseName: parseName, buildIndex: buildIndex, buildRows: buildRows, search: search, langOf: langOf, printed: printed, nueva: nueva, match: match, candidates: candidates, priceOptions: priceOptions, versions: versions, rarity: rarity, suggest: suggest, potential: potential, parseTemplate: parseTemplate, totals: totals };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Cards = api;
 })(this);
